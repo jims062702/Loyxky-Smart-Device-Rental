@@ -1,0 +1,450 @@
+/**
+ * Admin-side Firestore actions. Every action is ONE batched write made of:
+ *   1. a command for exactly one phone       devices/{id}/commands/{cmdId}
+ *   2. the admin's view of what was asked    devices/{id}.lastCommand
+ *   3. an event for the ledger/analytics     events/{eventId}
+ *   4. billing side effects                  sessions/{sid}, renters/{rid}.total_utang
+ * The phone applies the command locally and publishes its own state (single writer),
+ * so a command issued while a phone is offline is simply delivered when it reconnects.
+ */
+import {
+  collection,
+  doc,
+  getDoc,
+  increment,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  deleteDoc,
+  deleteField,
+  writeBatch,
+  type WriteBatch,
+} from 'firebase/firestore';
+import type { User } from 'firebase/auth';
+import { auth, db, provisionDeviceAccount } from './firebase';
+import { dayKey, priceFor, RATE_PER_HOUR, TEST_SESSION_SECONDS } from './pricing';
+import { hashPin, randomSalt } from './pin';
+import { MAX_UNLOCK_PINS, type CommandType, type Device, type EventType, type Renter } from './types';
+
+export type CommitResult = 'synced' | 'queued';
+
+/** Resolves on server ack, or reports "queued" after 3 s (offline — Firestore will retry). */
+export async function commitSmart(b: WriteBatch): Promise<CommitResult> {
+  const committed = b.commit().then(() => 'synced' as const);
+  committed.catch((e) => console.error('[LOYXKY] write failed', e));
+  const queued = new Promise<'queued'>((r) => setTimeout(() => r('queued'), 3000));
+  return Promise.race([committed, queued]);
+}
+
+function uid(): string {
+  const u = auth.currentUser;
+  if (!u) throw new Error('Not signed in');
+  return u.uid;
+}
+
+function addCommand(
+  b: WriteBatch,
+  device: Device,
+  type: CommandType,
+  payload: Record<string, unknown> = {},
+): string {
+  const ref = doc(collection(db, 'devices', device.id, 'commands'));
+  b.set(ref, {
+    id: ref.id,
+    type,
+    ...payload,
+    issuedAt: serverTimestamp(),
+    issuedBy: uid(),
+    processed: false,
+  });
+  b.update(doc(db, 'devices', device.id), {
+    lastCommand: { id: ref.id, type, issuedAt: serverTimestamp() },
+  });
+  return ref.id;
+}
+
+interface EventInput {
+  type: EventType;
+  device?: Device | null;
+  renterId?: string | null;
+  renterName?: string | null;
+  sessionId?: string | null;
+  seconds?: number;
+  amount?: number;
+  paid?: boolean;
+  isTestSession?: boolean;
+  note?: string;
+}
+
+function addEvent(b: WriteBatch, e: EventInput) {
+  const ref = doc(collection(db, 'events'));
+  const d = e.device ?? null;
+  b.set(ref, {
+    id: ref.id,
+    type: e.type,
+    at: serverTimestamp(),
+    dayKey: dayKey(),
+    actor: 'admin',
+    deviceId: d?.id ?? '',
+    deviceLabel: d?.label ?? '',
+    renterId: e.renterId ?? d?.renterId ?? null,
+    renterName: e.renterName ?? d?.renterName ?? null,
+    sessionId: e.sessionId ?? d?.sessionId ?? null,
+    seconds: e.seconds ?? 0,
+    amount: e.amount ?? 0,
+    paid: e.paid ?? true,
+    isTestSession: e.isTestSession ?? d?.isTestSession ?? false,
+    note: e.note ?? null,
+  });
+}
+
+// ---------------------------------------------------------------- sessions
+
+export async function startSession(
+  device: Device,
+  renter: Renter,
+  seconds: number,
+  paid: boolean,
+): Promise<CommitResult> {
+  const amount = priceFor(seconds);
+  const b = writeBatch(db);
+  const sRef = doc(collection(db, 'sessions'));
+  b.set(sRef, {
+    id: sRef.id,
+    deviceId: device.id,
+    deviceLabel: device.label,
+    renterId: renter.id,
+    renterName: renter.name,
+    isTestSession: false,
+    status: 'ACTIVE',
+    startedAt: serverTimestamp(),
+    endedAt: null,
+    purchasedSeconds: seconds,
+    amountTotal: amount,
+    amountPaid: paid ? amount : 0,
+    amountUnpaid: paid ? 0 : amount,
+    createdBy: uid(),
+    updatedAt: serverTimestamp(),
+  });
+  addCommand(b, device, 'START', {
+    sessionId: sRef.id,
+    renterId: renter.id,
+    renterName: renter.name,
+    seconds,
+    isTestSession: false,
+  });
+  addEvent(b, {
+    type: 'SESSION_START',
+    device,
+    renterId: renter.id,
+    renterName: renter.name,
+    sessionId: sRef.id,
+    seconds,
+    amount,
+    paid,
+    isTestSession: false,
+  });
+  if (!paid && amount > 0) {
+    b.update(doc(db, 'renters', renter.id), {
+      total_utang: increment(amount),
+      updatedAt: serverTimestamp(),
+    });
+  }
+  return commitSmart(b);
+}
+
+/** "Test Unit - 1 Min": 60 s, ₱0.00, excluded from revenue & utang analytics. */
+export async function startTestSession(device: Device): Promise<CommitResult> {
+  const b = writeBatch(db);
+  const sRef = doc(collection(db, 'sessions'));
+  b.set(sRef, {
+    id: sRef.id,
+    deviceId: device.id,
+    deviceLabel: device.label,
+    renterId: null,
+    renterName: 'Owner Test',
+    isTestSession: true,
+    status: 'ACTIVE',
+    startedAt: serverTimestamp(),
+    endedAt: null,
+    purchasedSeconds: TEST_SESSION_SECONDS,
+    amountTotal: 0,
+    amountPaid: 0,
+    amountUnpaid: 0,
+    createdBy: uid(),
+    updatedAt: serverTimestamp(),
+  });
+  addCommand(b, device, 'START', {
+    sessionId: sRef.id,
+    renterId: null,
+    renterName: 'Owner Test',
+    seconds: TEST_SESSION_SECONDS,
+    isTestSession: true,
+  });
+  addEvent(b, {
+    type: 'TEST_MODE_RUN',
+    device,
+    renterId: null,
+    renterName: 'Owner Test',
+    sessionId: sRef.id,
+    seconds: TEST_SESSION_SECONDS,
+    amount: 0,
+    paid: true,
+    isTestSession: true,
+  });
+  return commitSmart(b);
+}
+
+export async function pauseSession(device: Device) {
+  const b = writeBatch(db);
+  addCommand(b, device, 'PAUSE');
+  addEvent(b, { type: 'SESSION_PAUSE', device });
+  return commitSmart(b);
+}
+
+export async function resumeSession(device: Device) {
+  const b = writeBatch(db);
+  addCommand(b, device, 'RESUME');
+  addEvent(b, { type: 'SESSION_RESUME', device });
+  return commitSmart(b);
+}
+
+/**
+ * Extend time. Works while ACTIVE / PAUSED, and from LOCKED it is
+ * "Extend & Continue": the phone unlocks and keeps the same renter session.
+ */
+export async function extendSession(
+  device: Device,
+  addSeconds: number,
+  paid: boolean,
+  wasLocked: boolean,
+): Promise<CommitResult> {
+  const amount = device.isTestSession ? 0 : priceFor(addSeconds);
+  const b = writeBatch(db);
+  addCommand(b, device, 'EXTEND', { addSeconds });
+  addEvent(b, {
+    type: 'SESSION_EXTEND',
+    device,
+    seconds: addSeconds,
+    amount,
+    paid: paid || amount === 0,
+    note: wasLocked ? 'Extend & Continue' : undefined,
+  });
+  if (wasLocked) addEvent(b, { type: 'DEVICE_UNLOCK', device, note: 'Extend & Continue' });
+  if (device.sessionId) {
+    b.update(doc(db, 'sessions', device.sessionId), {
+      purchasedSeconds: increment(addSeconds),
+      amountTotal: increment(amount),
+      amountPaid: increment(paid ? amount : 0),
+      amountUnpaid: increment(paid ? 0 : amount),
+      updatedAt: serverTimestamp(),
+    });
+  }
+  if (!paid && amount > 0 && device.renterId) {
+    b.update(doc(db, 'renters', device.renterId), {
+      total_utang: increment(amount),
+      updatedAt: serverTimestamp(),
+    });
+  }
+  return commitSmart(b);
+}
+
+/** Remote lock: phone locks immediately and starts the max-volume "Bayad!" alarm. */
+export async function remoteLock(device: Device) {
+  const b = writeBatch(db);
+  addCommand(b, device, 'LOCK');
+  addEvent(b, { type: 'DEVICE_LOCK', device, note: 'Remote lock' });
+  return commitSmart(b);
+}
+
+/** "Unlock Only (End Session)": no extra time, session ends, phone becomes AVAILABLE. */
+export async function unlockOnly(device: Device) {
+  const b = writeBatch(db);
+  addCommand(b, device, 'UNLOCK_END');
+  addEvent(b, { type: 'DEVICE_UNLOCK', device, note: 'Unlock Only (End Session)' });
+  if (device.sessionId) {
+    b.update(doc(db, 'sessions', device.sessionId), {
+      status: 'ENDED',
+      endedAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  }
+  return commitSmart(b);
+}
+
+export async function silenceAlarm(device: Device) {
+  const b = writeBatch(db);
+  addCommand(b, device, 'SILENCE');
+  return commitSmart(b);
+}
+
+/** Plays the real alarm path on the phone for ~5 s (max volume + Bisaya voice). */
+export async function testAlarmOnDevice(device: Device) {
+  const b = writeBatch(db);
+  addCommand(b, device, 'TEST_ALARM');
+  return commitSmart(b);
+}
+
+// ---------------------------------------------------------------- renters
+
+export async function createRenter(data: { name: string; contact: string; idNotes: string }) {
+  const ref = doc(collection(db, 'renters'));
+  await setDoc(ref, {
+    id: ref.id,
+    name: data.name.trim(),
+    contact: data.contact.trim(),
+    idNotes: data.idNotes.trim(),
+    total_utang: 0,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+  return ref.id;
+}
+
+export async function updateRenter(id: string, data: Partial<Pick<Renter, 'name' | 'contact' | 'idNotes'>>) {
+  await updateDoc(doc(db, 'renters', id), { ...data, updatedAt: serverTimestamp() });
+}
+
+export async function deleteRenter(id: string) {
+  await deleteDoc(doc(db, 'renters', id));
+}
+
+/** "Pay Utang": reduces the running balance and logs UTANG_PAYMENT (counted as cash). */
+export async function payUtang(renter: Renter, amount: number): Promise<CommitResult> {
+  const amt = Math.min(Math.max(0, Math.round(amount * 100) / 100), renter.total_utang);
+  if (amt <= 0) throw new Error('Nothing to pay');
+  const b = writeBatch(db);
+  b.update(doc(db, 'renters', renter.id), {
+    total_utang: increment(-amt),
+    updatedAt: serverTimestamp(),
+  });
+  addEvent(b, {
+    type: 'UTANG_PAYMENT',
+    device: null,
+    renterId: renter.id,
+    renterName: renter.name,
+    sessionId: null,
+    amount: amt,
+    paid: true,
+    isTestSession: false,
+  });
+  return commitSmart(b);
+}
+
+// ---------------------------------------------------------------- devices
+
+/**
+ * Provision a rental phone: creates its Firebase Auth account through the
+ * SecondaryWorker app (admin stays signed in), then its device document.
+ * deviceId === the phone account's uid, so each phone listens ONLY to itself.
+ */
+export async function provisionDevice(input: {
+  label: string;
+  email: string;
+  password: string;
+  model: string;
+}) {
+  const deviceUid = await provisionDeviceAccount(input.email.trim(), input.password);
+  await setDoc(doc(db, 'devices', deviceUid), {
+    id: deviceUid,
+    label: input.label.trim(),
+    email: input.email.trim().toLowerCase(),
+    model: input.model.trim(),
+    notes: '',
+    status: 'AVAILABLE',
+    remainingSeconds: 0,
+    anchorAt: null,
+    sessionId: null,
+    renterId: null,
+    renterName: null,
+    isTestSession: false,
+    alarmActive: false,
+    lockReason: null,
+    lastAckCommandId: null,
+    lastCommand: null,
+    lastSyncAt: null,
+    platform: null,
+    deviceOwner: false,
+    appVersion: null,
+    protections: null,
+    createdAt: serverTimestamp(),
+    createdBy: uid(),
+  });
+  return deviceUid;
+}
+
+export async function updateDeviceMeta(id: string, data: { label?: string; model?: string; notes?: string }) {
+  await updateDoc(doc(db, 'devices', id), data);
+}
+
+export async function deleteDevice(id: string) {
+  await deleteDoc(doc(db, 'devices', id));
+}
+
+/**
+ * "Setup Owner Unlock": asks THAT phone (signed in with its unit account) to show the
+ * "Setup Owner Unlock PIN" screen. The owner types the PIN on the phone itself; from then
+ * on that PIN unlocks it (offline) and is required to sign the unit account out.
+ */
+export const unlockPinCount = (d: Device) => Object.keys(d.unlockPins ?? {}).length;
+
+/** Asks THAT phone to show "Add Owner PIN" (named [label]). Only while the unit is Available. */
+export async function requestUnlockSetup(device: Device, label: string) {
+  if (device.status !== 'AVAILABLE') throw new Error('Add owner PINs while the unit is Available (not rented).');
+  if (unlockPinCount(device) >= MAX_UNLOCK_PINS) throw new Error(`A unit can hold at most ${MAX_UNLOCK_PINS} PINs.`);
+  await updateDoc(doc(db, 'devices', device.id), {
+    unlockSetup: { method: 'PIN', status: 'REQUESTED', label: label.trim() || 'Owner', requestedAt: serverTimestamp(), configuredAt: null },
+  });
+}
+
+export async function cancelUnlockSetupRequest(device: Device) {
+  await updateDoc(doc(db, 'devices', device.id), {
+    'unlockSetup.status': unlockPinCount(device) > 0 ? 'CONFIGURED' : 'CANCELLED',
+  });
+}
+
+/** Removes one owner PIN from a unit (hash on the device doc + plain copy). */
+export async function removeUnlockPin(device: Device, pinId: string) {
+  const b = writeBatch(db);
+  b.update(doc(db, 'devices', device.id), { [`unlockPins.${pinId}`]: deleteField() });
+  b.set(doc(db, 'deviceSecrets', device.id), { pins: { [pinId]: deleteField() } }, { merge: true });
+  return commitSmart(b);
+}
+
+/** The unit's plain-text owner PINs by id (admins only, see deviceSecrets rules). */
+export async function fetchDevicePins(deviceId: string): Promise<Record<string, string>> {
+  const snap = await getDoc(doc(db, 'deviceSecrets', deviceId));
+  const pins = (snap.exists() ? snap.data().pins : null) as Record<string, { pin?: string }> | null;
+  return Object.fromEntries(Object.entries(pins ?? {}).map(([id, v]) => [id, v?.pin ?? '']));
+}
+
+// ---------------------------------------------------------------- settings / owner
+
+/** Saves the visible master PIN (admins only) and its salted hash (phones, offline unlock). */
+export async function saveMasterPin(pin: string) {
+  const salt = randomSalt();
+  const hash = await hashPin(pin, salt);
+  const b = writeBatch(db);
+  b.set(
+    doc(db, 'settings', 'global'),
+    { masterPin: pin, ratePerHour: RATE_PER_HOUR, updatedAt: serverTimestamp() },
+    { merge: true },
+  );
+  b.set(doc(db, 'settings', 'devicePin'), { salt, hash, updatedAt: serverTimestamp() });
+  return commitSmart(b);
+}
+
+/** First run: the very first account becomes the owner (enforced by security rules). */
+export async function claimOwner(user: User) {
+  const b = writeBatch(db);
+  b.set(doc(db, 'admins', user.uid), {
+    uid: user.uid,
+    email: user.email,
+    role: 'owner',
+    createdAt: serverTimestamp(),
+  });
+  b.set(doc(db, 'meta', 'owner'), { uid: user.uid, createdAt: serverTimestamp() });
+  await b.commit();
+  const settings = await getDoc(doc(db, 'settings', 'global'));
+  if (!settings.exists()) await saveMasterPin('1234');
+}
