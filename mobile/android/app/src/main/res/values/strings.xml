@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="device_admin_description">Keeps LOYXKY rental time enforcement running: blocks force-stop, uninstall, safe mode, factory reset and clock changes on rental units.</string>
+    <string name="app_name">HULAM KO!</string>
+    <string name="device_admin_label">HULAM KO! rental lock</string>
+    <string name="device_admin_description">Keeps HULAM KO! rental time enforcement running: blocks force stop, clear storage and uninstall on rental phones. Only the owner can turn it off.</string>
 </resources>

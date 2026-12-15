@@ -6,11 +6,14 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'admin/admin_home.dart';
+import 'core/login_qr.dart';
 import 'core/native.dart';
 import 'core/theme.dart';
 import 'device/device_controller.dart';
 import 'device/device_home.dart';
 import 'firebase_options.dart';
+import 'widgets/common.dart';
+import 'widgets/qr_scan_screen.dart';
 import 'widgets/splash.dart';
 
 class LoyxkyApp extends StatelessWidget {
@@ -18,7 +21,7 @@ class LoyxkyApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => MaterialApp(
-        title: 'LOYXKY — Smart Device Rental',
+        title: appName,
         debugShowCheckedModeBanner: false,
         theme: LX.theme(),
         home: const _Root(),
@@ -67,6 +70,10 @@ class _RootState extends State<_Root> {
     if (role == _Role.device && NativeRental.supported) {
       _device ??= DeviceController(user.uid)..start();
     }
+    // The owner's own phone: no rental service, no permanent notification, no kiosk.
+    if (role == _Role.admin && NativeRental.supported) {
+      NativeRental.setRentalUnit(false).catchError((_) {});
+    }
     if (mounted) setState(() => _role = role);
   }
 
@@ -101,7 +108,7 @@ class _RootState extends State<_Root> {
       );
     }
     return switch (_role) {
-      _Role.resolving => const Scaffold(body: Center(child: CircularProgressIndicator())),
+      _Role.resolving => const Scaffold(body: Backdrop(child: Center(child: CircularProgressIndicator()))),
       _Role.signedOut => const _LoginScreen(),
       _Role.admin => const AdminHome(),
       _Role.device => _device == null
@@ -109,8 +116,8 @@ class _RootState extends State<_Root> {
           : DeviceHome(controller: _device!),
       _Role.none => _Message(
           icon: Icons.gpp_bad_rounded,
-          title: 'No LOYXKY access',
-          body: '${FirebaseAuth.instance.currentUser?.email} is neither an admin nor a provisioned unit.',
+          title: 'No HULAM KO! access',
+          body: '${FirebaseAuth.instance.currentUser?.email} is neither an admin nor a rental phone.',
           action: TextButton(onPressed: () => FirebaseAuth.instance.signOut(), child: const Text('Sign out')),
         ),
     };
@@ -125,17 +132,20 @@ class _Message extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        body: Center(
-          child: Padding(
-            padding: const EdgeInsets.all(32),
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              Icon(icon, size: 48, color: LX.amber),
-              const SizedBox(height: 12),
-              Text(title, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
-              const SizedBox(height: 8),
-              Text(body, textAlign: TextAlign.center, style: const TextStyle(color: LX.muted)),
-              ?action,
-            ]),
+        body: Backdrop(
+          tone: Tone.calm,
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(32),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                IconTile(icon, color: LX.amber, size: 56),
+                const SizedBox(height: 18),
+                Text(title, style: Theme.of(context).textTheme.headlineMedium, textAlign: TextAlign.center),
+                const SizedBox(height: 8),
+                Text(body, textAlign: TextAlign.center, style: const TextStyle(color: LX.muted, height: 1.45)),
+                if (action != null) ...[const SizedBox(height: 16), action!],
+              ]),
+            ),
           ),
         ),
       );
@@ -154,16 +164,28 @@ class _LoginScreenState extends State<_LoginScreen> {
   bool _busy = false;
   String? _error;
 
-  Future<void> _signIn() async {
+  @override
+  void dispose() {
+    _email.dispose();
+    _password.dispose();
+    super.dispose();
+  }
+
+  Future<void> _signIn({String? email, String? password}) async {
     setState(() {
       _busy = true;
       _error = null;
     });
     try {
-      await FirebaseAuth.instance.signInWithEmailAndPassword(email: _email.text.trim(), password: _password.text);
+      await FirebaseAuth.instance.signInWithEmailAndPassword(
+        email: email ?? _email.text.trim(),
+        password: password ?? _password.text,
+      );
     } on FirebaseAuthException catch (e) {
+      if (!mounted) return;
       setState(() => _error = switch (e.code) {
-            'invalid-credential' || 'wrong-password' || 'user-not-found' => 'Wrong email or password.',
+            'invalid-credential' || 'wrong-password' || 'user-not-found' =>
+              email != null ? 'This QR is out of date. Show a fresh one from the admin.' : 'Wrong email or password.',
             'network-request-failed' => 'No internet. The first sign-in must be online.',
             _ => e.message ?? e.code,
           });
@@ -172,48 +194,97 @@ class _LoginScreenState extends State<_LoginScreen> {
     }
   }
 
+  Future<void> _scan() async {
+    final qr = await Navigator.of(context).push<LoginQr>(MaterialPageRoute(builder: (_) => const QrScanScreen()));
+    if (qr == null || !mounted) return;
+    _email.text = qr.email;
+    _password.clear(); // the password never shows on screen
+    await _signIn(email: qr.email, password: qr.password);
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
-        body: SafeArea(
-          child: Center(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(24),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                const Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                  LoyxkyLogo(size: 56),
-                  SizedBox(width: 14),
-                  Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text('LOYXKY', style: TextStyle(fontSize: 32, fontWeight: FontWeight.w900)),
-                    Text('SMART DEVICE RENTAL', style: TextStyle(fontSize: 10, letterSpacing: 3, color: LX.muted)),
+        body: Backdrop(
+          child: SafeArea(
+            child: Center(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(24, 24, 24, 32),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 400),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    const Center(child: AppLogo(size: 120, glow: true)),
+                    const SizedBox(height: 8),
+                    const Center(child: Wordmark(size: 34, spacing: 1)),
+                    const SizedBox(height: 10),
+                    const Text(
+                      'Phone rental, on time.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: LX.muted, fontSize: 15),
+                    ),
+                    const SizedBox(height: 32),
+                    FilledButton.icon(
+                      style: FilledButton.styleFrom(minimumSize: const Size(0, 56)),
+                      onPressed: _busy ? null : _scan,
+                      icon: const Icon(Icons.qr_code_scanner_rounded, size: 22),
+                      label: Text(_busy ? 'Signing in…' : 'Scan QR to sign in'),
+                    ),
+                    const SizedBox(height: 10),
+                    const Text(
+                      'Rental phones: on the admin, open Devices → Sign-in QR.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: LX.faint, fontSize: 12.5),
+                    ),
+                    const SizedBox(height: 28),
+                    Row(children: [
+                      Expanded(child: Divider(color: LX.line)),
+                      const Padding(
+                        padding: EdgeInsets.symmetric(horizontal: 12),
+                        child: Eyebrow('or with email'),
+                      ),
+                      Expanded(child: Divider(color: LX.line)),
+                    ]),
+                    const SizedBox(height: 20),
+                    Panel(
+                      child: AutofillGroup(
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                          TextField(
+                            controller: _email,
+                            keyboardType: TextInputType.emailAddress,
+                            autofillHints: const [AutofillHints.username],
+                            decoration: const InputDecoration(
+                              labelText: 'Email',
+                              prefixIcon: Icon(Icons.alternate_email_rounded, size: 20),
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          PasswordField(
+                            controller: _password,
+                            autofillHints: const [AutofillHints.password],
+                            decoration: const InputDecoration(
+                              labelText: 'Password',
+                              prefixIcon: Icon(Icons.lock_outline_rounded, size: 20),
+                            ),
+                            onSubmitted: (_) => _signIn(),
+                          ),
+                          if (_error != null)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 12),
+                              child: Text(_error!, style: const TextStyle(color: LX.red, fontSize: 13)),
+                            ),
+                          const SizedBox(height: 16),
+                          OutlinedButton(onPressed: _busy ? null : () => _signIn(), child: const Text('Sign in')),
+                        ]),
+                      ),
+                    ),
+                    const SizedBox(height: 18),
+                    const Text(
+                      'Owner accounts open the admin. Create the first owner account on the web admin.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: LX.faint, fontSize: 12),
+                    ),
                   ]),
-                ]),
-                const SizedBox(height: 32),
-                TextField(
-                  controller: _email,
-                  keyboardType: TextInputType.emailAddress,
-                  autofillHints: const [AutofillHints.username],
-                  decoration: const InputDecoration(labelText: 'Email (admin or unitNN@loyxky.app)'),
                 ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: _password,
-                  obscureText: true,
-                  autofillHints: const [AutofillHints.password],
-                  decoration: const InputDecoration(labelText: 'Password'),
-                  onSubmitted: (_) => _signIn(),
-                ),
-                if (_error != null)
-                  Padding(padding: const EdgeInsets.only(top: 10), child: Text(_error!, style: const TextStyle(color: LX.red))),
-                const SizedBox(height: 18),
-                FilledButton(onPressed: _busy ? null : _signIn, child: Text(_busy ? 'Signing in…' : 'Sign in')),
-                const SizedBox(height: 14),
-                const Text(
-                  'Owner accounts open the admin dashboard. Rental-unit accounts turn this phone into a LOYXKY unit.\n'
-                  'Create the first owner account on the web dashboard.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: LX.faint, fontSize: 12),
-                ),
-              ]),
+              ),
             ),
           ),
         ),

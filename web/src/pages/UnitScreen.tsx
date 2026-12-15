@@ -7,7 +7,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { collection, doc, onSnapshot, query, where } from 'firebase/firestore';
 import { signOut, type User } from 'firebase/auth';
-import { BellOff, Delete, Expand, KeyRound, LogOut, Pause, PlusCircle, ShieldAlert, Unlock, Volume2, X } from 'lucide-react';
+import { BellOff, Delete, Expand, KeyRound, LogOut, Pause, Play, Unlock, Volume2, X } from 'lucide-react';
 import { auth, db } from '../lib/firebase';
 import { useDocument } from '../hooks/useFirestore';
 import { applyCommand, IDLE, loadUnit, REMIND_10_TEXT, REMIND_5_TEXT, saveUnit, tick, type Effect, type UnitState } from '../lib/engine';
@@ -31,7 +31,8 @@ import {
 import { webAlarm } from '../lib/alarm';
 import { EXTEND_PRESETS, formatClock, formatDuration, formatPeso, priceFor } from '../lib/pricing';
 import type { Command, Device, Renter } from '../lib/types';
-import { PaidToggle } from '../components/ui';
+import { Dot, PaidToggle } from '../components/ui';
+import Logo from '../components/Logo';
 
 export default function UnitScreen({ user }: { user: User }) {
   const deviceDoc = useDocument<Device>(doc(db, 'devices', user.uid), [user.uid]);
@@ -151,10 +152,10 @@ export default function UnitScreen({ user }: { user: User }) {
       state.status === 'ACTIVE'
         ? `${formatClock(state.remainingMs / 1000, state.isTestSession)} left · ${base}`
         : state.status === 'LOCKED'
-          ? `🔒 BAYAD! · ${base}`
+          ? `BAYAD! · ${base}`
           : state.status === 'PAUSED'
-            ? `⏸ Paused · ${base}`
-            : `${base} — Available`;
+            ? `Paused · ${base}`
+            : `Available · ${base}`;
   }, [state]);
 
   const renter = useDocument<Renter>(state.renterId ? doc(db, 'renters', state.renterId) : null, [state.renterId]);
@@ -192,35 +193,38 @@ export default function UnitScreen({ user }: { user: User }) {
     },
   };
 
+  const low = remaining <= (state.isTestSession ? 30 : 600);
+
   return (
     <div className="relative min-h-screen overflow-hidden">
-      {/* Base screen */}
-      <div className="flex min-h-screen flex-col items-center justify-center gap-6 p-6 text-center">
-        <div className="flex items-center gap-3">
-          <img src="/logo.svg" alt="" className="h-12 w-12" />
-          <div className="text-left">
-            <div className="text-2xl font-black">LOYXKY</div>
-            <div className="text-[10px] font-semibold tracking-[0.3em] text-slate-500">{meta.label}</div>
-          </div>
+      <div className="flex min-h-screen flex-col items-center justify-center gap-8 p-6 text-center">
+        <div className="flex items-center gap-2.5 text-sm">
+          <Logo className="h-8 w-8" />
+          <span className="font-semibold tracking-tight">LOYXKY</span>
+          <span className="text-zinc-500">{meta.label}</span>
         </div>
 
         {state.status === 'AVAILABLE' && (
           <div>
-            <div className="text-3xl font-black text-emerald-300">Available</div>
-            <p className="mt-2 text-slate-400">Waiting for the owner to start a session.</p>
+            <div className="flex items-center justify-center gap-2.5 text-2xl font-semibold">
+              <Dot className="h-2 w-2 bg-emerald-400" /> Available
+            </div>
+            <p className="mt-2 text-sm text-zinc-500">Waiting for the owner to start a session.</p>
           </div>
         )}
         {state.status === 'ACTIVE' && (
           <div>
-            <div className="text-sm font-semibold tracking-widest text-slate-400">
-              {state.isTestSession ? 'LOYXKY TEST MODE' : 'LOYXKY ACTIVE'}
-            </div>
-            <div className={`tabular font-mono text-6xl font-black sm:text-8xl ${remaining <= (state.isTestSession ? 30 : 600) ? 'text-amber-300' : 'text-white'}`}>
+            <div className="text-sm text-zinc-500">{state.isTestSession ? 'Test session · time left' : 'Time left'}</div>
+            <div className={`tabular mt-1 text-7xl font-semibold tracking-tight sm:text-9xl ${low ? 'text-amber-300' : 'text-zinc-50'}`}>
               {formatClock(remaining, state.isTestSession)}
             </div>
-            <p className="mt-2 text-slate-400">
+            <p className="mt-3 text-sm text-zinc-400">
               {state.renterName}
-              {!state.isTestSession && <> · Utang: <b className="text-amber-300">{formatPeso(renter.data?.total_utang ?? 0)}</b></>}
+              {!state.isTestSession && (
+                <>
+                  {' '}· Utang <span className="tabular text-zinc-100">{formatPeso(renter.data?.total_utang ?? 0)}</span>
+                </>
+              )}
             </p>
           </div>
         )}
@@ -228,38 +232,45 @@ export default function UnitScreen({ user }: { user: User }) {
         <AnimatePresence>
           {banner && state.status === 'ACTIVE' && (
             <motion.div
-              initial={{ opacity: 0, y: 10 }}
+              initial={{ opacity: 0, y: 6 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0 }}
-              className={`flex max-w-md items-center gap-3 rounded-2xl border px-4 py-3 text-left ${
-                banner.urgent ? 'border-red-400/50 bg-red-500/15 text-red-100' : 'border-amber-400/40 bg-amber-400/10 text-amber-100'
+              className={`flex w-full max-w-md items-center gap-3 rounded-md border px-4 py-2.5 text-left text-sm ${
+                banner.urgent ? 'border-red-500/40 text-red-200' : 'border-amber-400/30 text-amber-100'
               }`}
             >
-              <span className="flex-1 font-semibold">{banner.text}</span>
-              <button onClick={() => setBanner(null)} aria-label="Dismiss"><X size={18} /></button>
+              <span className="flex-1">{banner.text}</span>
+              <button className="btn-icon" onClick={() => setBanner(null)} aria-label="Dismiss">
+                <X size={15} />
+              </button>
             </motion.div>
           )}
         </AnimatePresence>
 
         <div className="flex flex-wrap justify-center gap-2">
           {!armed && (
-            <button className="btn-warn" onClick={arm}><Volume2 size={16} /> Tap to enable alarm sound</button>
+            <button className="btn-primary" onClick={arm}>
+              <Volume2 size={15} /> Turn on alarm sound
+            </button>
           )}
-          <button className="btn-ghost" onClick={fullscreen}><Expand size={16} /> Full screen</button>
-          <button className="btn-ghost" onClick={() => setOwnerOpen(true)}><KeyRound size={16} /> Owner</button>
+          <button className="btn-ghost" onClick={fullscreen}>
+            <Expand size={15} /> Full screen
+          </button>
+          <button className="btn-ghost" onClick={() => setOwnerOpen(true)}>
+            <KeyRound size={15} /> Owner
+          </button>
         </div>
-        <p className="flex max-w-sm items-start gap-2 text-left text-xs text-slate-500">
-          <ShieldAlert size={14} className="mt-0.5 shrink-0" />
-          Browser Unit Mode is a soft lock. For hard kiosk lock, max-volume alarm and anti-tamper, use the LOYXKY Android app.
+        <p className="max-w-sm text-xs text-zinc-600">
+          Browser mode is a soft lock. For a full lock, the max-volume alarm and tamper protection, use the LOYXKY Android
+          app.
         </p>
       </div>
 
-      {/* Lock / pause overlay */}
       <AnimatePresence>
         {locked && (
           <motion.div
-            className={`fixed inset-0 z-40 flex flex-col items-center justify-center gap-5 p-6 text-center ${
-              state.status === 'LOCKED' ? 'bg-gradient-to-b from-red-700 via-red-900 to-ink-950' : 'bg-gradient-to-b from-amber-600/90 via-ink-900 to-ink-950'
+            className={`fixed inset-0 z-40 flex flex-col items-center justify-center gap-6 p-6 text-center ${
+              state.status === 'LOCKED' ? 'bg-red-700' : 'bg-ink-950'
             }`}
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
@@ -267,28 +278,35 @@ export default function UnitScreen({ user }: { user: User }) {
           >
             {state.status === 'LOCKED' ? (
               <>
-                <motion.div animate={{ scale: [1, 1.08, 1] }} transition={{ repeat: Infinity, duration: 0.9 }} className="text-7xl font-black tracking-tight sm:text-8xl">
-                  BAYAD!
-                </motion.div>
-                <p className="text-lg font-semibold text-red-100">
+                <div className="text-7xl font-bold tracking-tight text-white sm:text-9xl">BAYAD!</div>
+                <p className="text-lg text-red-50">
                   {state.lockReason === 'REMOTE' ? 'Gi-lock sa tag-iya ang unit.' : 'Nahuman na ang imong oras.'}
                 </p>
-                <p className="text-sm text-red-200/80">{state.renterName} · {meta.label}</p>
+                <p className="text-sm text-red-200">
+                  {state.renterName} · {meta.label}
+                </p>
               </>
             ) : (
               <>
-                <Pause size={56} />
-                <div className="text-4xl font-black">Session Paused</div>
-                <div className="tabular font-mono text-5xl font-black">{formatClock(remaining, state.isTestSession)}</div>
-                <p className="text-amber-100">Time is frozen. The owner will resume your session.</p>
+                <div className="flex items-center gap-2 text-sm text-amber-300">
+                  <Pause size={15} /> Paused
+                </div>
+                <div className="tabular text-7xl font-semibold tracking-tight sm:text-8xl">
+                  {formatClock(remaining, state.isTestSession)}
+                </div>
+                <p className="text-sm text-zinc-400">Time is frozen. The owner will resume your session.</p>
               </>
             )}
-            {state.status === 'LOCKED' && !armed && (
-              <button className="btn-warn" onClick={arm}><Volume2 size={16} /> Enable alarm sound</button>
-            )}
-            <button className="btn bg-white text-ink-950" onClick={() => setOwnerOpen(true)}>
-              <KeyRound size={18} /> Owner Unlock
-            </button>
+            <div className="flex flex-wrap justify-center gap-2">
+              {state.status === 'LOCKED' && !armed && (
+                <button className="btn border border-white/30 text-white hover:bg-white/10" onClick={arm}>
+                  <Volume2 size={15} /> Turn on alarm sound
+                </button>
+              )}
+              <button className="btn bg-white text-zinc-900 hover:bg-zinc-200" onClick={() => setOwnerOpen(true)}>
+                <KeyRound size={15} /> Owner unlock
+              </button>
+            </div>
           </motion.div>
         )}
       </AnimatePresence>
@@ -300,6 +318,42 @@ export default function UnitScreen({ user }: { user: User }) {
         onSave={(pin) => addUnitPin(metaRef.current, pin, setupLabel)}
         onCancel={() => cancelUnitPinSetup(metaRef.current)}
       />
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- keypad
+
+const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', 'del'];
+
+function PinDots({ length }: { length: number }) {
+  return (
+    <div className="flex justify-center gap-2.5" aria-hidden>
+      {Array.from({ length: Math.max(4, length) }).map((_, i) => (
+        <span key={i} className={`h-2.5 w-2.5 rounded-full ${i < length ? 'bg-zinc-100' : 'bg-white/15'}`} />
+      ))}
+    </div>
+  );
+}
+
+function Keypad({ onKey }: { onKey: (k: string) => void }) {
+  return (
+    <div className="grid grid-cols-3 gap-2">
+      {KEYS.map((k) =>
+        k === '' ? (
+          <span key="blank" />
+        ) : (
+          <button
+            key={k}
+            type="button"
+            className="flex h-14 items-center justify-center rounded-md bg-white/[0.04] text-xl transition-colors hover:bg-white/[0.08] active:bg-white/[0.12]"
+            onClick={() => onKey(k)}
+            aria-label={k === 'del' ? 'Delete' : k}
+          >
+            {k === 'del' ? <Delete size={20} /> : k}
+          </button>
+        ),
+      )}
     </div>
   );
 }
@@ -348,33 +402,29 @@ function OwnerPanel({
   if (!open) return null;
   const hasSession = Boolean(state.sessionId) && state.status !== 'AVAILABLE';
 
+  const presets = state.isTestSession ? [{ label: '+1m', seconds: 60 }, ...EXTEND_PRESETS] : EXTEND_PRESETS;
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
       <div className="card w-full max-w-sm p-5">
-        <div className="mb-4 flex items-center justify-between">
-          <h2 className="flex items-center gap-2 font-bold"><KeyRound size={18} /> Owner {ok ? 'Controls' : 'PIN'}</h2>
-          <button onClick={onClose} aria-label="Close"><X size={20} /></button>
+        <div className="mb-5 flex items-center justify-between">
+          <h2 className="text-base font-semibold">{ok ? 'Owner controls' : 'Owner PIN'}</h2>
+          <button className="btn-icon" onClick={onClose} aria-label="Close">
+            <X size={16} />
+          </button>
         </div>
 
         {!ok ? (
           <>
-            <p className="mb-3 text-center text-xs text-slate-400">This unit's Owner Unlock PIN (or the master PIN).</p>
-            {!hasPinCache() && <p className="mb-3 text-xs text-amber-300">No PIN on this unit yet: ask the owner to tap "Setup Owner Unlock".</p>}
-            <div className="mb-4 flex justify-center gap-2">
-              {Array.from({ length: Math.max(4, pin.length) }).map((_, i) => (
-                <span key={i} className={`h-3.5 w-3.5 rounded-full ${i < pin.length ? 'bg-brand-400' : 'bg-white/15'}`} />
-              ))}
-            </div>
-            <div className="grid grid-cols-3 gap-2">
-              {['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', 'del'].map((k) =>
-                k === '' ? (
-                  <span key="blank" />
-                ) : (
-                  <button key={k} className="btn-ghost h-14 text-xl" onClick={() => press(k)} aria-label={k === 'del' ? 'Delete' : k}>
-                    {k === 'del' ? <Delete size={20} /> : k}
-                  </button>
-                ),
-              )}
+            <p className="mb-4 text-center text-[13px] text-zinc-500">Enter one of this phone's owner PINs, or the master PIN.</p>
+            {!hasPinCache() && (
+              <p className="mb-4 rounded-md border border-amber-400/30 px-3 py-2 text-xs text-amber-200">
+                This phone has no owner PIN yet. Add one from Devices on the admin site.
+              </p>
+            )}
+            <PinDots length={pin.length} />
+            <div className="mt-5">
+              <Keypad onKey={press} />
             </div>
             <button
               className="btn-primary mt-3 w-full"
@@ -383,53 +433,67 @@ function OwnerPanel({
             >
               Unlock
             </button>
-            {err && <p className="mt-2 text-center text-sm text-red-300">{err}</p>}
+            {err && <p className="mt-2 text-center text-sm text-red-400">{err}</p>}
           </>
         ) : (
           <div className="space-y-4">
             {hasSession && (
               <div>
-                <span className="label">{state.status === 'LOCKED' ? 'Extend & Continue' : 'Extend time'}</span>
-                <div className="flex flex-wrap gap-2">
-                  {(state.isTestSession ? [{ label: '+1m', seconds: 60 }, ...EXTEND_PRESETS] : EXTEND_PRESETS).map((p) => (
+                <span className="label">{state.status === 'LOCKED' ? 'Add time and continue' : 'Add time'}</span>
+                <div className="flex flex-wrap gap-1.5">
+                  {presets.map((p) => (
                     <button
                       key={p.label}
+                      type="button"
                       onClick={() => setSeconds(p.seconds)}
-                      className={`rounded-lg border px-3 py-1.5 text-sm font-semibold ${seconds === p.seconds ? 'border-brand-400 bg-brand-400/15 text-brand-300' : 'border-white/10'}`}
+                      className={`h-8 rounded-md border px-3 text-[13px] font-medium transition-colors ${
+                        seconds === p.seconds ? 'border-zinc-100 bg-zinc-100 text-zinc-900' : 'border-white/10 text-zinc-300 hover:border-white/20'
+                      }`}
                     >
                       {p.label}
                     </button>
                   ))}
                 </div>
-                {!state.isTestSession && <div className="mt-3"><PaidToggle paid={paid} onChange={setPaid} /></div>}
+                {!state.isTestSession && (
+                  <div className="mt-3">
+                    <PaidToggle paid={paid} onChange={setPaid} />
+                  </div>
+                )}
                 <button className="btn-primary mt-3 w-full" onClick={() => actions.extend(seconds, paid)}>
-                  <PlusCircle size={16} /> {state.status === 'LOCKED' ? 'Extend & Continue' : 'Extend'} +{formatDuration(seconds)} ·{' '}
-                  {formatPeso(state.isTestSession ? 0 : priceFor(seconds))}
+                  Add {formatDuration(seconds)} · {formatPeso(state.isTestSession ? 0 : priceFor(seconds))}
                 </button>
               </div>
             )}
-            {state.status === 'PAUSED' && (
-              <button className="btn-ghost w-full" onClick={actions.resume}>Resume session</button>
-            )}
-            {state.status !== 'AVAILABLE' && (
-              <button className="btn-ghost w-full" onClick={actions.unlockOnly}>
-                <Unlock size={16} /> Unlock Only (End Session)
+            <div className={`space-y-2 ${hasSession ? 'border-t border-white/[0.06] pt-4' : ''}`}>
+              {state.status === 'PAUSED' && (
+                <button className="btn-ghost w-full" onClick={actions.resume}>
+                  <Play size={15} /> Resume
+                </button>
+              )}
+              {state.status !== 'AVAILABLE' && (
+                <button className="btn-ghost w-full" onClick={actions.unlockOnly}>
+                  <Unlock size={15} /> Unlock and end session
+                </button>
+              )}
+              {state.alarmActive && (
+                <button className="btn-ghost w-full" onClick={actions.silence}>
+                  <BellOff size={15} /> Silence alarm
+                </button>
+              )}
+              <button className="btn-ghost w-full" onClick={() => webAlarm.test(5000)}>
+                <Volume2 size={15} /> Test alarm
               </button>
-            )}
-            {state.alarmActive && (
-              <button className="btn-warn w-full" onClick={actions.silence}><BellOff size={16} /> Silence Alarm</button>
-            )}
-            <button className="btn-ghost w-full" onClick={() => webAlarm.test(5000)}><Volume2 size={16} /> Test Alarm</button>
-            <button
-              className="btn-ghost w-full text-red-300"
-              onClick={() => {
-                localStorage.removeItem('loyxky.unit.v1');
-                clearUnitPins();
-                signOut(auth);
-              }}
-            >
-              <LogOut size={16} /> Sign out this unit
-            </button>
+              <button
+                className="btn-quiet w-full text-red-400 hover:text-red-300"
+                onClick={() => {
+                  localStorage.removeItem('loyxky.unit.v1');
+                  clearUnitPins();
+                  signOut(auth);
+                }}
+              >
+                <LogOut size={15} /> Sign out this phone
+              </button>
+            </div>
           </div>
         )}
       </div>
@@ -493,45 +557,29 @@ function SetupPinOverlay({
   };
 
   const title = {
-    verify: 'Enter an existing owner PIN',
-    new: `New owner PIN: ${label}`,
-    confirm: `Repeat the PIN for ${label}`,
+    verify: 'Enter a current owner PIN first',
+    new: label ? `New PIN for ${label}` : 'New owner PIN',
+    confirm: 'Enter the same PIN again',
     done: 'Saved',
   }[step];
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-ink-950/95 p-4 backdrop-blur">
-      <div className="card w-full max-w-sm p-5 text-center">
-        <KeyRound size={36} className="mx-auto text-brand-300" />
-        <h2 className="mt-2 text-xl font-black">{title}</h2>
-        <p className="mt-1 text-sm text-slate-400">
-          Requested by the owner. Any of this unit's owner PINs unlocks it when it is locked or out of time, and is required to
-          sign this unit out.
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-ink-950 p-4">
+      <div className="w-full max-w-sm text-center">
+        <p className="text-xs text-zinc-500">Owner PIN setup, requested from the admin</p>
+        <h2 className="mt-2 text-lg font-semibold">{title}</h2>
+        <p className="mx-auto mt-1 max-w-xs text-[13px] text-zinc-500">
+          Any owner PIN unlocks this phone when it's locked, and is needed to sign it out.
         </p>
-        <div className="my-4 flex justify-center gap-2">
-          {Array.from({ length: Math.max(4, pin.length) }).map((_, i) => (
-            <span key={i} className={`h-3.5 w-3.5 rounded-full ${i < pin.length ? 'bg-brand-400' : 'bg-white/15'}`} />
-          ))}
+        <div className="my-6">
+          <PinDots length={pin.length} />
         </div>
-        <div className="grid grid-cols-3 gap-2">
-          {['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', 'del'].map((k) =>
-            k === '' ? (
-              <span key="blank" />
-            ) : (
-              <button
-                key={k}
-                className="btn-ghost h-14 text-xl"
-                aria-label={k === 'del' ? 'Delete' : k}
-                onClick={() => setPin((p) => (k === 'del' ? p.slice(0, -1) : (p + k).slice(0, 8)))}
-              >
-                {k === 'del' ? <Delete size={20} /> : k}
-              </button>
-            ),
-          )}
-        </div>
-        {err && <p className="mt-2 text-sm text-red-300">{err}</p>}
+        <Keypad onKey={(k) => setPin((p) => (k === 'del' ? p.slice(0, -1) : (p + k).slice(0, 8)))} />
+        {err && <p className="mt-3 text-sm text-red-400">{err}</p>}
         <div className="mt-4 flex gap-2">
-          <button className="btn-ghost flex-1" onClick={onCancel}>Cancel</button>
+          <button className="btn-ghost flex-1" onClick={onCancel}>
+            Cancel
+          </button>
           <button className="btn-primary flex-1" disabled={pin.length < 4} onClick={next}>
             {step === 'confirm' ? 'Save PIN' : 'Next'}
           </button>

@@ -10,7 +10,7 @@ class LocalNotifs {
 
   static const _info = AndroidNotificationDetails(
     'loyxky_info',
-    'LOYXKY updates',
+    'HULAM KO! updates',
     channelDescription: 'Session started / extended, unit locked alerts',
     importance: Importance.high,
     priority: Priority.high,

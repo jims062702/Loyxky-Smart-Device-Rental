@@ -49,20 +49,37 @@ object NativeBridge {
                 null
             }
             "drainPendingEvents" -> RentalController.drainPendingEvents()
+            // Rental phone signed in: role flag on, service + kiosk start.
             "ensureService" -> {
-                RentalService.start(app)
+                RentalController.setRentalUnit(true)
                 null
+            }
+            "setRentalUnit" -> {
+                RentalController.setRentalUnit(call.argument<Boolean>("on") ?: false)
+                null
+            }
+            "startMaintenance" -> {
+                RentalController.startMaintenance(call.argument<Number>("minutes")?.toLong() ?: 15L)
+                RentalController.snapshot()
+            }
+            "endMaintenance" -> {
+                RentalController.endMaintenance()
+                RentalController.snapshot()
             }
             "isDeviceOwner" -> KioskManager.isDeviceOwner(app)
             "applyHardening" -> KioskManager.applyHardening(app, call.argument<Boolean>("blockUsbDebugging") ?: false)
             "removeHardening" -> KioskManager.removeHardening(app, call.argument<Boolean>("releaseDeviceOwner") ?: false)
             "protections" -> KioskManager.protections(app)
+            "unlockAppControl" -> {
+                RentalController.startMaintenance(call.argument<Number>("minutes")?.toLong() ?: 15L)
+                KioskManager.protections(app)
+            }
             "testAlarm" -> {
                 AlarmController.test(app, (call.argument<Number>("ms")?.toLong()) ?: 5_000L)
                 null
             }
             "stopTestAlarm" -> {
-                if (!RentalController.state.alarmActive) AlarmController.stop(app)
+                AlarmController.stopTest(app)
                 null
             }
             "showLockScreen" -> {
@@ -73,9 +90,14 @@ object NativeBridge {
                 RentalController.bringToFront()
                 null
             }
-            "requestBatteryExemption" -> RentalController.activity?.let { KioskManager.requestBatteryExemption(it); true } ?: false
-            "openExactAlarmSettings" -> RentalController.activity?.let { KioskManager.openExactAlarmSettings(it); true } ?: false
-            "openDndAccessSettings" -> RentalController.activity?.let { KioskManager.openDndAccessSettings(it); true } ?: false
+            // Owner setup screens (reached only from the PIN-protected owner panel) open Android Settings:
+            // a short owner mode lets them show without the kiosk pulling the phone back.
+            "requestBatteryExemption" -> withSettings { KioskManager.requestBatteryExemption(it); true }
+            "openExactAlarmSettings" -> withSettings { KioskManager.openExactAlarmSettings(it); true }
+            "openDndAccessSettings" -> withSettings { KioskManager.openDndAccessSettings(it); true }
+            "requestDeviceAdmin" -> withSettings { KioskManager.requestDeviceAdmin(it) }
+            "requestOverlayPermission" -> withSettings { KioskManager.requestOverlayPermission(it) }
+            "requestUninstall" -> withSettings { KioskManager.requestUninstall(it) }
             "appInfo" -> {
                 val pi = app.packageManager.getPackageInfo(app.packageName, 0)
                 mapOf(
@@ -86,5 +108,14 @@ object NativeBridge {
             }
             else -> throw IllegalArgumentException("Unknown method ${call.method}")
         }
+    }
+
+    private fun withSettings(open: (MainActivity) -> Boolean): Boolean {
+        val a = RentalController.activity ?: return false
+        if (RentalController.kioskWanted()) {
+            RentalController.startMaintenance(5L)
+            a.applyKiosk() // leave lock task NOW, before Settings opens (it would be blocked otherwise)
+        }
+        return open(a)
     }
 }

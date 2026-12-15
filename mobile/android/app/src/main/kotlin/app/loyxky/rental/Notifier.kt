@@ -41,7 +41,7 @@ object Notifier {
         nm.createNotificationChannels(
             listOf(
                 NotificationChannel(CH_LIVE, "Rental countdown", NotificationManager.IMPORTANCE_LOW).apply {
-                    description = "Live remaining time (always visible while a unit is rented)"
+                    description = "Remaining rental time (rental phones only)"
                     setShowBadge(false)
                     lockscreenVisibility = Notification.VISIBILITY_PUBLIC
                     setSound(null, null)
@@ -88,12 +88,13 @@ object Notifier {
         val rem = s.remainingMs(SystemClock.elapsedRealtime())
         return when (s.status) {
             RentalState.ACTIVE ->
-                if (s.isTest) "LOYXKY TEST MODE: ${clock(rem, true)} left" to "1-minute owner test • auto-lock + alarm at 00:00"
-                else "LOYXKY Active: ${clock(rem, false)} left • Utang: ${peso(s.utang)}" to "${s.renterName ?: "Renter"} • ₱10.00 = 1 hour"
-            RentalState.PAUSED -> "LOYXKY Paused: ${clock(rem, s.isTest)} left" to "Session paused by owner. Time is frozen."
-            RentalState.LOCKED -> "LOYXKY LOCKED — Bayad, bayad!" to
-                (if (s.lockReason == "REMOTE") "Locked by the owner." else "Time is up.") + " Owner PIN required."
-            else -> "LOYXKY • Unit available" to "Waiting for the owner to start a session"
+                if (s.isTest) "TEST MODE: ${clock(rem, true)} left" to "1-minute owner test • auto-lock + alarm at 00:00"
+                else "${clock(rem, false)} left" + (if (s.utang > 0) " • Utang ${peso(s.utang)}" else "") to
+                    "${s.renterName ?: "Walk-in"} • ₱10 = 1 hour • locks at 00:00"
+            RentalState.PAUSED -> "Paused • ${clock(rem, false)} left" to "Time is frozen. Only the owner can resume it."
+            RentalState.LOCKED -> "Locked — Bayad, bayad!" to
+                (if (s.lockReason == "REMOTE") "Locked by the owner." else "Time is up.") + " Pay the owner to continue."
+            else -> "Phone locked" to "No session yet. Ask the owner to start your rental time."
         }
     }
 
@@ -135,6 +136,7 @@ object Notifier {
 
     /** Re-posts only when the text changed (once per second while ACTIVE), or when forced. */
     fun updateLive(ctx: Context, s: RentalState, force: Boolean = false) {
+        if (!RentalController.isRentalUnit) return // owner's phone: never a permanent notification
         val text = liveText(s).first
         if (!force && text == lastLiveText) return
         lastLiveText = text
@@ -176,7 +178,7 @@ object Notifier {
         )
         val n = NotificationCompat.Builder(ctx, CH_LOCK)
             .setSmallIcon(android.R.drawable.ic_lock_lock)
-            .setContentTitle("LOYXKY LOCKED — Bayad, bayad, bayad, bayad!")
+            .setContentTitle("Locked — Bayad, bayad, bayad, bayad!")
             .setContentText(if (s.lockReason == "REMOTE") "Locked by the owner." else "Nahuman na ang imong oras.")
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
@@ -189,6 +191,13 @@ object Notifier {
             ctx.getSystemService(NotificationManager::class.java).notify(ID_LOCK, n)
         } catch (_: SecurityException) {
         }
+    }
+
+    /** Admin mode / owner signed the phone out: remove every rental notification. */
+    fun cancelAll(ctx: Context) {
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        listOf(ID_LIVE, ID_REMIND, ID_LOCK).forEach { runCatching { nm.cancel(it) } }
+        lastLiveText = null
     }
 
     fun cancelLockAlert(ctx: Context) {

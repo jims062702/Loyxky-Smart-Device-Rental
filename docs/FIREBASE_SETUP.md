@@ -118,20 +118,40 @@ The values are injected at build time with `--dart-define-from-file`, so **no ke
 flutter run --dart-define-from-file=env/firebase.json
 ```
 
-### Step 11: Make a release signing key (once, keep it forever)
-Device-Owner phones block uninstalling, so **every update must be signed with the same key**. Lose it and
-you must factory-reset each phone to install a new build.
-```bash
-keytool -genkey -v -keystore %USERPROFILE%\loyxky-release.jks -keyalg RSA -keysize 2048 -validity 10000 -alias loyxky
+### Step 11: The release signing key (already created on this PC)
+**What it is:** a file that "signs" the APK so Android knows every update comes from you. Android only
+installs an update if it is signed with the **same key** as the app already on the phone. Rental phones block
+uninstalling (Device Owner), so if this key is lost you would have to factory-reset every phone to install a
+new version. Treat it like the keys to your shop.
+
+**Already done for you:**
+
+| File | What it is |
+|---|---|
+| `C:\Users\<you>\loyxky-release.jks` | The key itself |
+| `mobile/android/key.properties` | Tells the build where the key is and its password (git-ignored) |
+
+The build picks these up automatically; you don't need to type anything.
+
+**What you must do: back them up.** Copy **both files** to two safe places, for example a USB flash drive and
+your Google Drive. Never put them in the GitHub repo.
+
+<details>
+<summary>Making a key on another PC (only if you lost the files and have no backup)</summary>
+
+```powershell
+& "C:\Program Files\Android\Android Studio\jbr\bin\keytool.exe" -genkeypair -keystore "$env:USERPROFILE\loyxky-release.jks" `
+  -storetype PKCS12 -alias loyxky -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=LOYXKY, O=LOYXKY"
 ```
-Create `mobile/android/key.properties` (git-ignored):
+Then create `mobile/android/key.properties`:
 ```properties
-storeFile=C:/Users/YOU/loyxky-release.jks
-storePassword=YOUR_STORE_PASSWORD
+storeFile=C:/Users/<you>/loyxky-release.jks
+storePassword=<the password you typed>
 keyAlias=loyxky
-keyPassword=YOUR_KEY_PASSWORD
+keyPassword=<the same password>
 ```
-Back up the `.jks` file and these passwords somewhere safe (not in the repo).
+A new key cannot update phones that already have the old one installed.
+</details>
 
 ### Step 12: Build the APK
 ```bash
@@ -157,8 +177,9 @@ determined user. What this project does:
 | No source maps in production | `web/vite.config.ts` → `sourcemap: false` |
 | Data access controlled by **security rules**, not by the key | [`firestore.rules`](../firestore.rules) |
 | Plain-text master PIN readable by admins only; phones get a salted SHA-256 | `settings/global` vs `settings/devicePin` |
+| Protection password (removes anti-uninstall / anti-reset): plain for admins only, phones get a salted SHA-256 | `settings/global` vs `settings/protection` |
 | Per-phone owner PINs: plain text readable by admins only, the phone keeps salted SHA-256s; the phone can only **add** a PIN, and only while you have an "Add PIN" request open | `deviceSecrets/{deviceId}` vs `devices/{id}.unlockPins` |
-| Rental-phone passwords shown once, never stored | web/Flutter Devices page |
+| Rental-phone passwords kept for the sign-in QR, readable and writable by admins only | `deviceLogins/{deviceId}` |
 | No cloud backup of the phone's state or cached PIN hash | `android:allowBackup="false"` + `data_extraction_rules.xml` |
 
 ### Step 13: Restrict the API keys (recommended)
@@ -168,7 +189,7 @@ determined user. What this project does:
    - *API restrictions* → **Restrict key** → tick **Identity Toolkit API**, **Token Service API**, **Cloud Firestore API**. Save.
 3. **Android key (auto created by Firebase)** → Edit:
    - *Application restrictions* → **Android apps** → add package `app.loyxky.rental` + the **SHA-1** of your release key:
-     `keytool -list -v -keystore %USERPROFILE%\loyxky-release.jks -alias loyxky` (add the debug SHA-1 too while testing:
+     `68:8F:AB:E8:93:21:E2:0E:3F:91:1F:E7:FF:77:3B:80:56:7C:DB:61` (the key from Step 11) (add the debug SHA-1 too while testing:
      `cd mobile/android && gradlew signingReport`).
    - *API restrictions*: the same three APIs. Save.
 
@@ -181,7 +202,8 @@ Now a copied key is useless outside your Vercel domain and your signed APK.
 - **Master PIN**: change it in Settings; phones pick up the new hash on their next sync.
 - **One of a unit's owner PINs**: Devices → that unit → 🗑 next to the PIN. Then **Add PIN** (while Available) to give
   that person a new one; the phone asks for an existing PIN (or the master PIN) first.
-- **A device account password**: Firebase console → Authentication → Users → reset it, then sign in again on that phone.
+- **A device account password** (or a photo of its sign-in QR): Firebase console → Authentication → Users → reset it.
+  Then Devices → that phone → **Sign-in QR** → *Password changed?* → enter the new password, and scan the new QR on the phone.
 
 ### Never needed (don't create them)
 - A **service-account / Admin SDK JSON**. Nothing in LOYXKY uses one.
@@ -203,5 +225,6 @@ The countdown runs on each phone. Firestore only sees discrete events: `SESSION_
 ## Quick check that the rules work
 - Sign in on the web with a random new account (not the owner): you should see **"This account has no LOYXKY access"**.
 - Sign in with `unit01@loyxky.app` on a browser: you should get **Browser Unit Mode**, never the dashboard.
+- Devices → a unit → **Sign-in QR** shows a QR. On the phone, **Scan QR to sign in** opens it as that unit.
 - Devices → a unit → **Add PIN** → **PIN**: the phone (signed in as that unit) shows **New owner PIN**.
   Save a PIN there; it appears in the unit's PIN list and **Show** reveals it.

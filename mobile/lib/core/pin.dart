@@ -81,3 +81,30 @@ class UnitPinCache {
 Future<bool> verifyOwnerPin(String pin) async => await UnitPinCache.verify(pin) || await PinCache.verify(pin);
 
 Future<bool> hasAnyOwnerPin() async => await UnitPinCache.has() || await PinCache.has();
+
+/// The protection password (settings/protection): the owner's key for removing LOYXKY's
+/// anti-uninstall / anti-factory-reset protection. Separate from the owner PINs, so staff
+/// who can unlock rentals still cannot remove the app. Only a salted hash is cached here.
+class ProtectionCache {
+  static const _key = 'loyxky.protection';
+
+  static Future<void> save(String salt, String hash) async {
+    final p = await SharedPreferences.getInstance();
+    await p.setString(_key, jsonEncode({'salt': salt, 'hash': hash}));
+  }
+
+  static Future<bool> has() async => (await SharedPreferences.getInstance()).containsKey(_key);
+
+  static Future<bool> verify(String password) async {
+    final raw = (await SharedPreferences.getInstance()).getString(_key);
+    if (raw == null) return false;
+    final m = jsonDecode(raw) as Map<String, dynamic>;
+    return hashPin(password, m['salt'] as String) == m['hash'];
+  }
+}
+
+bool isValidProtectionPassword(String p) => p.length >= 6 && p.length <= 64;
+
+/// Until the admin sets a protection password, the master PIN removes protection.
+Future<bool> verifyProtectionPassword(String password) async =>
+    await ProtectionCache.has() ? ProtectionCache.verify(password) : PinCache.verify(password);

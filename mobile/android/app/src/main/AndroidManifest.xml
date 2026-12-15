@@ -30,11 +30,14 @@
 
     <!-- On-device owner unlock -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <!-- Lets the owner uninstall LOYXKY from inside the app, after removing protection with the password. -->
+    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
 
     <application
         android:name=".LoyxkyApplication"
-        android:label="LOYXKY"
+        android:label="@string/app_name"
         android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:allowBackup="false"
         android:fullBackupContent="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
@@ -74,7 +77,7 @@
         <receiver
             android:name=".LoyxkyDeviceAdminReceiver"
             android:description="@string/device_admin_description"
-            android:label="LOYXKY Rental Lock"
+            android:label="@string/device_admin_label"
             android:exported="true"
             android:permission="android.permission.BIND_DEVICE_ADMIN">
             <meta-data

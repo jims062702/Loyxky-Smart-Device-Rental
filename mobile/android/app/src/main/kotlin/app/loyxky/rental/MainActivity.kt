@@ -8,7 +8,11 @@ import io.flutter.embedding.android.FlutterFragmentActivity
 
 /**
  * FlutterFragmentActivity (required by local_auth) attached to the cached engine.
- * #7 Kiosk: while LOCKED or PAUSED → lock task pinning + keep screen on + show over keyguard.
+ * #7 Kiosk (rental phones): whenever no session is running (AVAILABLE / PAUSED / LOCKED)
+ *    the phone stays on HULAM KO!.
+ *      - Device Owner: silent lock task (no Home, no Recents, no notification shade).
+ *      - Otherwise: KioskGuard (overlay + bounce back). startLockTask is NOT called, because
+ *        without Device Owner it only shows the "App is pinned / No, thanks" prompt.
  * #8 Volume-down / mute are swallowed while the "Bayad!" alarm is sounding.
  */
 class MainActivity : FlutterFragmentActivity() {
@@ -18,17 +22,30 @@ class MainActivity : FlutterFragmentActivity() {
         RentalController.init(this)
         super.onCreate(savedInstanceState)
         RentalController.attachActivity(this)
-        RentalService.start(this)
+        if (RentalController.isRentalUnit) RentalService.start(this)
     }
 
     override fun getCachedEngineId(): String = EngineHolder.ENGINE_ID
 
     override fun shouldDestroyEngineWithHost(): Boolean = false
 
+    override fun onStart() {
+        super.onStart()
+        KioskGuard.activityVisible = true
+        KioskGuard.hide(this)
+    }
+
     override fun onResume() {
         super.onResume()
         RentalController.attachActivity(this)
-        applyKiosk(RentalController.state)
+        applyKiosk()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        KioskGuard.activityVisible = false
+        // Left the app while the phone should be locked (Home, Recents, another app): cover + come back.
+        if (!isChangingConfigurations && RentalController.kioskWanted()) KioskGuard.update(this)
     }
 
     override fun onDestroy() {
@@ -36,9 +53,11 @@ class MainActivity : FlutterFragmentActivity() {
         super.onDestroy()
     }
 
-    fun applyKiosk(s: RentalState) {
+    fun applyKiosk() {
         if (isFinishing || isDestroyed) return
-        if (s.isLockedLike) {
+        val s = RentalController.state
+        // LOCKED / PAUSED: wake the screen and show over the system lock screen.
+        if (RentalController.isRentalUnit && s.isLockedLike) {
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
                 setShowWhenLocked(true)
@@ -47,7 +66,6 @@ class MainActivity : FlutterFragmentActivity() {
                 @Suppress("DEPRECATION")
                 window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON)
             }
-            KioskManager.enterLockTask(this)
         } else {
             window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
@@ -57,6 +75,10 @@ class MainActivity : FlutterFragmentActivity() {
                 @Suppress("DEPRECATION")
                 window.clearFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON)
             }
+        }
+        if (RentalController.kioskWanted() && KioskManager.isLockTaskPermitted(this)) {
+            KioskManager.enterLockTask(this)
+        } else {
             KioskManager.exitLockTask(this)
         }
     }
@@ -71,11 +93,11 @@ class MainActivity : FlutterFragmentActivity() {
         return super.dispatchKeyEvent(event)
     }
 
-    /** Without Device Owner, Home can still leave the pinned screen: bounce straight back. */
+    /** Without Device Owner, Home can still leave the app: bounce straight back. */
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        if (RentalController.state.isLockedLike && !KioskManager.inLockTask(this)) {
-            RentalController.launchLockScreen(400L)
+        if (RentalController.kioskWanted() && !KioskManager.inLockTask(this)) {
+            RentalController.launchLockScreen(300L)
         }
     }
 }

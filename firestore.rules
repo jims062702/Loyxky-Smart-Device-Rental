@@ -87,6 +87,11 @@ service cloud.firestore {
       allow read: if isAdmin() || isDeviceAccount();
       allow write: if isAdmin();
     }
+    // Salted SHA-256 of the protection password (removes anti-uninstall / anti-factory-reset on a phone).
+    match /settings/protection {
+      allow read: if isAdmin() || isDeviceAccount();
+      allow write: if isAdmin();
+    }
 
     // ---------- devices ----------
     match /devices/{deviceId} {
@@ -125,6 +130,12 @@ service cloud.firestore {
         || (phoneMayAdd()
             && onlyAddsEntries(request.resource.data.get('pins', {}), resource.data.get('pins', {})));
       allow delete: if isAdmin();
+    }
+
+    // ---------- rental phone sign-in (for the sign-in QR code) ----------
+    // { email, password }: admins only. Phones never read it; they get it by scanning the QR.
+    match /deviceLogins/{deviceId} {
+      allow read, write: if isAdmin();
     }
 
     // ---------- renters ----------

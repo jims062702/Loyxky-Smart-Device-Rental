@@ -1,7 +1,7 @@
 name: loyxky_rental
-description: "LOYXKY — Smart Device Rental: rental-phone enforcement app + mobile admin."
+description: "HULAM KO! — phone rental: rental-phone lock app + mobile admin."
 publish_to: 'none'
-version: 1.0.0+1
+version: 1.1.0+2
 
 environment:
   sdk: ^3.14.0
@@ -21,8 +21,9 @@ dependencies:
   local_auth: ^3.0.3
   audioplayers: ^6.8.1
   flutter_tts: ^4.2.5
-  flutter_svg: ^2.6.0
   crypto: ^3.0.8
+  mobile_scanner: ^7.5.1
+  qr_flutter: ^4.1.0
 
 dev_dependencies:
   flutter_test:
@@ -32,5 +33,5 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   assets:
-    - assets/images/logo.svg
+    - assets/images/logo.png
     - assets/sounds/bayad-bisaya.mp3

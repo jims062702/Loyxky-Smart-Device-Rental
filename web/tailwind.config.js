@@ -1,17 +1,22 @@
+import colors from 'tailwindcss/colors';
+
 /** @type {import('tailwindcss').Config} */
 export default {
   content: ['./index.html', './src/**/*.{ts,tsx}'],
   theme: {
     extend: {
       colors: {
+        // Neutral greys everywhere (no blue tint).
+        slate: colors.zinc,
         ink: {
-          950: '#060A14',
-          900: '#0B1220',
-          850: '#0F1729',
-          800: '#141E33',
-          700: '#1E2A44',
-          600: '#2B3A5A',
+          950: '#09090B', // page
+          900: '#0D0D10', // inputs, insets
+          850: '#111114', // cards, dialogs
+          800: '#18181B', // raised, hover
+          700: '#27272A',
+          600: '#3F3F46',
         },
+        // Brand teal from the logo: used sparingly (focus, links, small accents).
         brand: {
           300: '#5EEAD4',
           400: '#2DD4BF',
@@ -20,12 +25,8 @@ export default {
         },
       },
       fontFamily: {
-        sans: ['Inter', 'ui-sans-serif', 'system-ui', 'Segoe UI', 'Roboto', 'sans-serif'],
-        mono: ['"JetBrains Mono"', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'monospace'],
-      },
-      boxShadow: {
-        glow: '0 0 0 1px rgba(45,212,191,.25), 0 10px 40px -10px rgba(14,165,233,.35)',
-        danger: '0 0 0 1px rgba(239,68,68,.45), 0 10px 40px -12px rgba(239,68,68,.55)',
+        sans: ['"Inter Variable"', 'Inter', 'ui-sans-serif', 'system-ui', 'Segoe UI', 'Roboto', 'sans-serif'],
+        mono: ['ui-monospace', 'SFMono-Regular', 'Cascadia Mono', 'Menlo', 'monospace'],
       },
     },
   },

@@ -4,6 +4,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 
+import '../core/login_qr.dart';
 import '../core/models.dart';
 import '../core/pin.dart';
 import '../core/pricing.dart';
@@ -70,16 +71,21 @@ class AdminActions {
     });
   }
 
-  static Future<String> startSession(DeviceDoc d, Renter r, int seconds, bool paid) {
+  /// Walk-in renters have no renter record, so they always pay upfront (no utang).
+  static const walkInName = 'Walk-in';
+
+  static Future<String> startSession(DeviceDoc d, Renter? r, int seconds, bool paid) {
     final amount = priceFor(seconds);
+    if (r == null) paid = true;
+    final renterName = r?.name ?? walkInName;
     final b = _db.batch();
     final s = _db.collection('sessions').doc();
     b.set(s, {
       'id': s.id,
       'deviceId': d.id,
       'deviceLabel': d.label,
-      'renterId': r.id,
-      'renterName': r.name,
+      'renterId': r?.id,
+      'renterName': renterName,
       'isTestSession': false,
       'status': 'ACTIVE',
       'startedAt': FieldValue.serverTimestamp(),
@@ -93,14 +99,14 @@ class AdminActions {
     });
     _command(b, d, 'START', {
       'sessionId': s.id,
-      'renterId': r.id,
-      'renterName': r.name,
+      'renterId': r?.id,
+      'renterName': renterName,
       'seconds': seconds,
       'isTestSession': false,
     });
     _event(b, 'SESSION_START',
-        d: d, renterId: r.id, renterName: r.name, sessionId: s.id, seconds: seconds, amount: amount, paid: paid, isTest: false);
-    if (!paid && amount > 0) {
+        d: d, renterId: r?.id, renterName: renterName, sessionId: s.id, seconds: seconds, amount: amount, paid: paid, isTest: false);
+    if (!paid && amount > 0 && r != null) {
       b.update(_db.collection('renters').doc(r.id), {
         'total_utang': FieldValue.increment(amount),
         'updatedAt': FieldValue.serverTimestamp(),
@@ -245,25 +251,36 @@ class AdminActions {
 
   // ------------------------------------------------------------ devices / settings
 
-  /// Creates the phone's Auth account via a SECONDARY app ("SecondaryWorker"),
-  /// so the admin stays signed in, then writes devices/{uid}.
-  static Future<String> provisionDevice({
+  /// Runs [work] on a SECONDARY Firebase app ("SecondaryWorker") so the admin stays signed in.
+  static Future<T> _withSecondaryAuth<T>(Future<T> Function(FirebaseAuth auth) work) async {
+    final secondary = await Firebase.initializeApp(name: 'SecondaryWorker', options: DefaultFirebaseOptions.currentPlatform)
+        .catchError((_) => Firebase.app('SecondaryWorker'));
+    try {
+      return await work(FirebaseAuth.instanceFor(app: secondary));
+    } finally {
+      unawaited(secondary.delete().catchError((_) {}));
+    }
+  }
+
+  /// Creates the phone's Auth account, then writes devices/{uid} and the
+  /// admin-only deviceLogins/{uid} that the sign-in QR is drawn from.
+  static Future<LoginQr> provisionDevice({
     required String label,
     required String email,
     required String password,
     required String model,
   }) async {
-    final secondary = await Firebase.initializeApp(name: 'SecondaryWorker', options: DefaultFirebaseOptions.currentPlatform)
-        .catchError((_) => Firebase.app('SecondaryWorker'));
-    try {
-      final auth = FirebaseAuth.instanceFor(app: secondary);
-      final cred = await auth.createUserWithEmailAndPassword(email: email.trim(), password: password);
-      final uid = cred.user!.uid;
+    final mail = email.trim().toLowerCase();
+    final uid = await _withSecondaryAuth((auth) async {
+      final cred = await auth.createUserWithEmailAndPassword(email: mail, password: password);
       await auth.signOut();
-      await _db.collection('devices').doc(uid).set({
+      return cred.user!.uid;
+    });
+    final b = _db.batch()
+      ..set(_db.collection('devices').doc(uid), {
         'id': uid,
         'label': label.trim(),
-        'email': email.trim().toLowerCase(),
+        'email': mail,
         'model': model.trim(),
         'notes': '',
         'status': 'AVAILABLE',
@@ -284,11 +301,42 @@ class AdminActions {
         'protections': null,
         'createdAt': FieldValue.serverTimestamp(),
         'createdBy': _uid,
+      })
+      ..set(_db.collection('deviceLogins').doc(uid), {
+        'email': mail,
+        'password': password,
+        'updatedAt': FieldValue.serverTimestamp(),
       });
-      return uid;
-    } finally {
-      unawaited(secondary.delete().catchError((_) {}));
-    }
+    await b.commit();
+    return LoginQr(mail, password);
+  }
+
+  /// The phone's saved sign-in (admins only, Firestore rules). Null for phones
+  /// created before sign-in QRs existed: use [saveDeviceLogin] once for those.
+  static Future<LoginQr?> fetchDeviceLogin(String deviceId) async {
+    final s = await _db.collection('deviceLogins').doc(deviceId).get();
+    final m = s.data();
+    final email = m?['email'];
+    final password = m?['password'];
+    if (email is! String || password is! String || password.isEmpty) return null;
+    return LoginQr(email, password);
+  }
+
+  /// Checks [password] against the phone's account first (a wrong one would make a useless QR).
+  static Future<LoginQr> saveDeviceLogin(DeviceDoc d, String password) async {
+    final email = d.email.trim().toLowerCase();
+    await _withSecondaryAuth((auth) async {
+      final cred = await auth.signInWithEmailAndPassword(email: email, password: password);
+      final uid = cred.user?.uid;
+      await auth.signOut();
+      if (uid != d.id) throw StateError('That account belongs to a different phone.');
+    });
+    await _db.collection('deviceLogins').doc(d.id).set({
+      'email': email,
+      'password': password,
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+    return LoginQr(email, password);
   }
 
   /// Visible master PIN (admins only) + salted hash for phones (offline unlock).
@@ -300,6 +348,18 @@ class AdminActions {
           SetOptions(merge: true))
       ..set(_db.collection('settings').doc('devicePin'),
           {'salt': salt, 'hash': hashPin(pin, salt), 'updatedAt': FieldValue.serverTimestamp()});
+    return _commit(b);
+  }
+
+  /// Protection password: needed on a rental phone to remove anti-uninstall / anti-factory-reset.
+  /// Visible to admins in settings/global; phones get only a salted hash (settings/protection).
+  static Future<String> saveProtectionPassword(String password) {
+    final salt = randomSalt();
+    final b = _db.batch()
+      ..set(_db.collection('settings').doc('global'),
+          {'protectionPassword': password, 'updatedAt': FieldValue.serverTimestamp()}, SetOptions(merge: true))
+      ..set(_db.collection('settings').doc('protection'),
+          {'salt': salt, 'hash': hashPin(password, salt), 'updatedAt': FieldValue.serverTimestamp()});
     return _commit(b);
   }
 

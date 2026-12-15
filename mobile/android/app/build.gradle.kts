@@ -14,7 +14,8 @@ val keystoreProperties = Properties().apply {
 
 android {
     namespace = "app.loyxky.rental"
-    compileSdk = flutter.compileSdkVersion
+    // flutter_local_notifications 23 compiles against API 37.
+    compileSdk = maxOf(37, flutter.compileSdkVersion)
     ndkVersion = flutter.ndkVersion
 
     compileOptions {

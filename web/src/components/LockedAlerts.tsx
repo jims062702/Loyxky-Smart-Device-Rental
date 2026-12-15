@@ -1,89 +1,76 @@
-import { AnimatePresence, motion } from 'framer-motion';
-import { BellOff, PlusCircle, Siren, Unlock, WifiOff } from 'lucide-react';
+import { motion } from 'framer-motion';
+import { BellOff, CircleStop, Plus, Siren } from 'lucide-react';
 import type { Device } from '../lib/types';
 import { needsAttention } from '../lib/live';
 import { formatPeso } from '../lib/pricing';
 import { useAdminData } from '../hooks/useAdminData';
 import { useDeviceActions } from './DeviceActions';
+import { EASE } from './ui';
 
-/** Pinned at the very top of the dashboard: every LOCKED / EXPIRED unit with quick actions. */
+/** Top of the dashboard: every locked / time-up phone with its quick actions. */
 export default function LockedAlerts({ devices, now }: { devices: Device[]; now: number }) {
   const a = useDeviceActions();
   const { renterById } = useAdminData();
   const locked = devices.filter((d) => needsAttention(d, now));
+  if (locked.length === 0) return null;
 
   return (
-    <AnimatePresence>
-      {locked.length > 0 && (
-        <motion.section
-          initial={{ opacity: 0, height: 0 }}
-          animate={{ opacity: 1, height: 'auto' }}
-          exit={{ opacity: 0, height: 0 }}
-          className="overflow-hidden"
-          aria-label="Locked or expired units"
-        >
-          <div className="rounded-3xl border border-red-500/40 bg-gradient-to-br from-red-500/15 via-red-500/5 to-transparent p-4 sm:p-5">
-            <div className="mb-3 flex items-center gap-2">
-              <motion.span
-                animate={{ scale: [1, 1.15, 1] }}
-                transition={{ repeat: Infinity, duration: 1.2 }}
-                className="grid h-8 w-8 place-items-center rounded-full bg-red-500 text-white"
-              >
-                <Siren size={17} />
-              </motion.span>
-              <h2 className="text-lg font-black tracking-tight text-red-200">
-                Locked / Expired Units <span className="text-red-400">({locked.length})</span>
-              </h2>
-            </div>
-            <div className="grid gap-3 md:grid-cols-2">
-              {locked.map((d) => {
-                const stale = d.status === 'ACTIVE';
-                const utang = d.renterId ? renterById.get(d.renterId)?.total_utang ?? 0 : 0;
-                return (
-                  <motion.div
-                    key={d.id}
-                    layout
-                    className="rounded-2xl border border-red-500/30 bg-ink-900/80 p-4"
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <div className="font-bold">{d.label}</div>
-                        <div className="text-sm text-slate-400">
-                          {d.renterName ?? 'No renter'}
-                          {d.isTestSession ? ' · TEST' : utang > 0 ? ` · utang ${formatPeso(utang)}` : ''}
-                        </div>
-                      </div>
-                      <span className="rounded-full bg-red-500/20 px-2.5 py-0.5 text-[11px] font-bold text-red-300">
-                        {d.lockReason === 'REMOTE' ? 'REMOTE LOCK' : 'TIME UP'}
-                      </span>
-                    </div>
-                    {stale && (
-                      <p className="mt-2 flex items-center gap-1.5 text-xs text-amber-300">
-                        <WifiOff size={12} /> Time is up; the phone locked itself offline and will sync when it reconnects.
-                      </p>
-                    )}
-                    <div className="mt-3 flex flex-wrap gap-2">
-                      {d.sessionId && (
-                        <button className="btn-primary flex-1" onClick={() => a.openExtend(d)}>
-                          <PlusCircle size={16} /> Extend & Continue
-                        </button>
-                      )}
-                      <button className="btn-ghost flex-1" onClick={() => a.confirmUnlockOnly(d)}>
-                        <Unlock size={16} /> Unlock Only
-                      </button>
-                      {(d.alarmActive || stale) && (
-                        <button className="btn-warn" onClick={() => a.silence(d)}>
-                          <BellOff size={16} /> Silence Alarm
-                        </button>
-                      )}
-                    </div>
-                  </motion.div>
-                );
-              })}
-            </div>
+    <motion.section
+      initial={{ opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.35, ease: EASE }}
+      className="relative overflow-hidden rounded-2xl border border-red-500/25 bg-[linear-gradient(180deg,rgba(239,68,68,0.10),rgba(239,68,68,0.03))] shadow-[inset_0_1px_0_rgba(255,255,255,0.05),0_20px_40px_-28px_rgba(239,68,68,0.5)]"
+      aria-label="Phones that need attention"
+    >
+      <div className="flex items-center gap-3 border-b border-red-500/15 px-5 py-3.5">
+        <div className="grid h-8 w-8 place-items-center rounded-lg bg-red-500/15 text-red-300 ring-1 ring-inset ring-red-500/30">
+          <Siren size={16} />
+        </div>
+        <div>
+          <div className="text-[14px] font-semibold text-red-100">
+            {locked.length === 1 ? '1 phone needs attention' : `${locked.length} phones need attention`}
           </div>
-        </motion.section>
-      )}
-    </AnimatePresence>
+          <div className="text-xs text-red-200/60">Collect payment, then extend or unlock.</div>
+        </div>
+      </div>
+      <ul className="divide-y divide-red-500/10">
+        {locked.map((d) => {
+          const offline = d.status === 'ACTIVE';
+          const utang = d.renterId ? renterById.get(d.renterId)?.total_utang ?? 0 : 0;
+          return (
+            <li key={d.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3.5">
+              <div className="min-w-0 flex-1">
+                <div className="text-sm font-medium text-white">
+                  {d.label}{' '}
+                  <span className="font-normal text-zinc-500">
+                    · {d.lockReason === 'REMOTE' ? 'Locked by you' : 'Time is up'}
+                  </span>
+                </div>
+                <div className="text-xs text-zinc-500">
+                  {d.renterName ?? 'No renter'}
+                  {d.isTestSession ? ' · test' : utang > 0 ? ` · utang ${formatPeso(utang)}` : ''}
+                  {offline && ' · phone is offline; it locked itself and will sync later'}
+                </div>
+              </div>
+              <div className="flex gap-2">
+                {d.sessionId && (
+                  <button className="btn-primary btn-sm" onClick={() => a.openExtend(d)}>
+                    <Plus size={14} /> Extend & continue
+                  </button>
+                )}
+                <button className="btn-ghost btn-sm" onClick={() => a.confirmUnlockOnly(d)}>
+                  <CircleStop size={14} /> End session
+                </button>
+                {(d.alarmActive || offline) && (
+                  <button className="btn-icon h-8 w-8" title="Silence alarm" aria-label="Silence alarm" onClick={() => a.silence(d)}>
+                    <BellOff size={14} />
+                  </button>
+                )}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </motion.section>
   );
 }

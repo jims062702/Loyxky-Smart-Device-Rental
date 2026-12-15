@@ -43,3 +43,4 @@ export function useAdminData(): AdminData {
   if (!v) throw new Error('useAdminData outside AdminDataProvider');
   return v;
 }
+

@@ -16,6 +16,7 @@ class AdminData extends ChangeNotifier {
   List<DeviceDoc> devices = [];
   List<Renter> renters = [];
   String? masterPin;
+  String? protectionPassword;
   bool loading = true;
 
   void start() {
@@ -31,6 +32,7 @@ class AdminData extends ChangeNotifier {
     }, onError: (_) {}));
     _subs.add(_db.collection('settings').doc('global').snapshots().listen((s) {
       masterPin = s.data()?['masterPin'] as String?;
+      protectionPassword = s.data()?['protectionPassword'] as String?;
       notifyListeners();
     }, onError: (_) {}));
   }

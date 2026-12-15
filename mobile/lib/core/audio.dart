@@ -17,7 +17,8 @@ class LoyxkyAudio {
   static Timer? _stopTimer;
   static bool _ttsLoop = false;
 
-  /// Plays the alarm for [duration]. On a rental phone uses the native max-volume path.
+  /// Plays the alarm for [duration] (5 s), then it ALWAYS stops by itself.
+  /// On a rental phone uses the native max-volume path.
   static Future<void> testAlarm({Duration duration = const Duration(seconds: 5), bool preferNative = true}) async {
     if (preferNative && NativeRental.supported) {
       try {
@@ -28,6 +29,8 @@ class LoyxkyAudio {
       }
     }
     await stop();
+    // Arm the stop timer FIRST, so a slow or failing play() can never leave it looping.
+    _stopTimer = Timer(duration, stop);
     try {
       await _player.setAudioContext(AudioContext(
         android: const AudioContextAndroid(
@@ -40,9 +43,18 @@ class LoyxkyAudio {
       await _player.setVolume(1);
       await _player.play(AssetSource('sounds/bayad-bisaya.mp3'));
     } catch (_) {
-      await _speakLoop();
+      if (_stopTimer?.isActive ?? false) await _speakLoop();
     }
-    _stopTimer = Timer(duration, stop);
+  }
+
+  /// Ends a test early (never the real time-up alarm on a rental phone).
+  static Future<void> stopTest() async {
+    await stop();
+    if (NativeRental.supported) {
+      try {
+        await NativeRental.stopTestAlarm();
+      } catch (_) {}
+    }
   }
 
   static Future<void> _speakLoop() async {
@@ -67,7 +79,11 @@ class LoyxkyAudio {
     _stopTimer?.cancel();
     _stopTimer = null;
     _ttsLoop = false;
-    await _player.stop();
-    await _tts.stop();
+    try {
+      await _player.stop();
+    } catch (_) {}
+    try {
+      await _tts.stop();
+    } catch (_) {}
   }
 }

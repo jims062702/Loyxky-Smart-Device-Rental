@@ -4,6 +4,7 @@ import {
   initializeAuth,
   inMemoryPersistence,
   createUserWithEmailAndPassword,
+  signInWithEmailAndPassword,
   signOut,
 } from 'firebase/auth';
 import {
@@ -57,6 +58,20 @@ export async function provisionDeviceAccount(email: string, password: string): P
     const uid = cred.user.uid;
     await signOut(secondaryAuth);
     return uid;
+  } finally {
+    await deleteApp(secondary).catch(() => undefined);
+  }
+}
+
+/** Checks a rental phone's email + password (without touching the admin session); returns its uid. */
+export async function checkDeviceCredentials(email: string, password: string): Promise<string> {
+  const name = 'SecondaryWorker';
+  const secondary = getApps().some((a) => a.name === name) ? getApp(name) : initializeApp(firebaseConfig, name);
+  const secondaryAuth = initializeAuthOnce(secondary);
+  try {
+    const cred = await signInWithEmailAndPassword(secondaryAuth, email, password);
+    await signOut(secondaryAuth);
+    return cred.user.uid;
   } finally {
     await deleteApp(secondary).catch(() => undefined);
   }

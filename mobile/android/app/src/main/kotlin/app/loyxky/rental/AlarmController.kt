@@ -54,8 +54,7 @@ object AlarmController {
 
     fun start(ctx: Context) {
         val app = ctx.applicationContext
-        testStop?.let { main.removeCallbacks(it) }
-        testStop = null
+        cancelTestStop()
         if (isActive) {
             enforce(app)
             return
@@ -64,28 +63,21 @@ object AlarmController {
         val am = app.getSystemService(AudioManager::class.java)
         if (savedVolume < 0) savedVolume = am.getStreamVolume(AudioManager.STREAM_ALARM)
         letThroughDnd(app)
-        enforce(app)
+        enforceVolume(app)
         focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
             .setAudioAttributes(attrs)
             .build()
             .also { am.requestAudioFocus(it) }
         observeVolume(app)
-        useTts = !startPlayer(app)
-        if (useTts) startTts(app)
+        ensurePlaying(app)
     }
 
     fun stop(ctx: Context) {
         val app = ctx.applicationContext
+        cancelTestStop()
         if (!isActive) return
         isActive = false
-        testStop?.let { main.removeCallbacks(it) }
-        testStop = null
-        try {
-            player?.stop()
-        } catch (_: Exception) {
-        }
-        player?.release()
-        player = null
+        releasePlayer()
         tts?.stop()
         useTts = false
         observer?.let { app.contentResolver.unregisterContentObserver(it) }
@@ -103,17 +95,46 @@ object AlarmController {
         restoreDnd(app)
     }
 
-    /** "Test Alarm": the real path (max volume + voice) for a few seconds. */
+    /** True while a "Test alarm" (not the real time-up alarm) is sounding. */
+    val isTesting get() = testStop != null
+
+    /**
+     * "Test alarm": the real path (max volume + voice) for [ms], then it ALWAYS stops by itself.
+     * If the real alarm is already sounding (unit locked), the test does nothing.
+     */
     fun test(ctx: Context, ms: Long) {
-        if (isActive) return
-        start(ctx)
         val app = ctx.applicationContext
-        testStop = Runnable { if (!RentalController.state.alarmActive) stop(app) }.also { main.postDelayed(it, ms) }
+        if (RentalController.state.alarmActive) return
+        if (isActive && testStop == null) return // the real alarm owns the speaker
+        if (!isActive) start(app)
+        cancelTestStop()
+        val r = Runnable {
+            testStop = null
+            if (!RentalController.state.alarmActive) stop(app)
+        }
+        testStop = r
+        main.postDelayed(r, ms.coerceIn(1_000L, 15_000L))
+    }
+
+    /** Stops a running test early. Never silences the real alarm. */
+    fun stopTest(ctx: Context) {
+        if (testStop == null || RentalController.state.alarmActive) return
+        stop(ctx)
+    }
+
+    private fun cancelTestStop() {
+        testStop?.let { main.removeCallbacks(it) }
+        testStop = null
     }
 
     /** Keeps STREAM_ALARM at 100% and the sound playing. */
     fun enforce(ctx: Context) {
         if (!isActive) return
+        enforceVolume(ctx)
+        ensurePlaying(ctx.applicationContext)
+    }
+
+    private fun enforceVolume(ctx: Context) {
         val am = ctx.getSystemService(AudioManager::class.java)
         val max = am.getStreamMaxVolume(AudioManager.STREAM_ALARM)
         if (am.getStreamVolume(AudioManager.STREAM_ALARM) < max) {
@@ -123,42 +144,68 @@ object AlarmController {
                 Log.w(TAG, "Volume blocked by Do Not Disturb: ${e.message}")
             }
         }
-        if (!useTts && player?.isPlaying != true) {
-            player?.release()
-            player = null
-            useTts = !startPlayer(ctx.applicationContext)
-            if (useTts) startTts(ctx.applicationContext)
+    }
+
+    /**
+     * Exactly ONE player at a time. (Before, start() and enforce() could each create a looping
+     * MediaPlayer; the first one was orphaned and kept saying "bayad" after stop().)
+     */
+    private fun ensurePlaying(app: Context) {
+        if (!isActive || useTts) return
+        if (player?.isPlaying == true) return
+        releasePlayer()
+        if (!startPlayer(app)) {
+            useTts = true
+            startTts(app)
         }
     }
 
-    private fun startPlayer(ctx: Context): Boolean = try {
-        val mp = MediaPlayer()
-        mp.setAudioAttributes(attrs)
-        val key = runCatching { FlutterInjector.instance().flutterLoader().getLookupKeyForAsset(FLUTTER_ASSET) }
-            .getOrDefault("flutter_assets/$FLUTTER_ASSET")
+    private fun releasePlayer() {
+        val p = player ?: return
+        player = null
         try {
-            ctx.assets.openFd(key).use { afd -> mp.setDataSource(afd.fileDescriptor, afd.startOffset, afd.length) }
-        } catch (e: Exception) {
-            // Asset stored compressed: copy it out once and play from a file.
-            val f = File(ctx.cacheDir, "bayad-bisaya.mp3")
-            if (!f.exists()) ctx.assets.open(key).use { input -> f.outputStream().use { input.copyTo(it) } }
-            mp.setDataSource(f.absolutePath)
+            p.setOnErrorListener(null)
+            p.stop()
+        } catch (_: Exception) {
         }
-        mp.isLooping = true
-        mp.setVolume(1f, 1f)
-        mp.setOnErrorListener { _, what, extra ->
-            Log.w(TAG, "MediaPlayer error $what/$extra, switching to TTS")
-            useTts = true
-            startTts(ctx)
+        runCatching { p.release() }
+    }
+
+    private fun startPlayer(ctx: Context): Boolean {
+        val mp = MediaPlayer()
+        return try {
+            mp.setAudioAttributes(attrs)
+            val key = runCatching { FlutterInjector.instance().flutterLoader().getLookupKeyForAsset(FLUTTER_ASSET) }
+                .getOrDefault("flutter_assets/$FLUTTER_ASSET")
+            try {
+                ctx.assets.openFd(key).use { afd -> mp.setDataSource(afd.fileDescriptor, afd.startOffset, afd.length) }
+            } catch (e: Exception) {
+                // Asset stored compressed: copy it out once and play from a file. Kept in app storage, not the
+                // cache, which Android may empty at any time (re-copied here if it is ever missing).
+                val f = File(ctx.noBackupFilesDir, "bayad-bisaya.mp3")
+                if (!f.exists()) ctx.assets.open(key).use { input -> f.outputStream().use { input.copyTo(it) } }
+                mp.setDataSource(f.absolutePath)
+            }
+            mp.isLooping = true
+            mp.setVolume(1f, 1f)
+            mp.setOnErrorListener { bad, what, extra ->
+                Log.w(TAG, "MediaPlayer error $what/$extra, switching to TTS")
+                if (player === bad) {
+                    releasePlayer()
+                    useTts = true
+                    startTts(ctx)
+                }
+                true
+            }
+            mp.prepare()
+            mp.start()
+            player = mp
             true
+        } catch (e: Exception) {
+            Log.w(TAG, "Bundled alarm unavailable (${e.message}), using TTS fallback")
+            runCatching { mp.release() }
+            false
         }
-        mp.prepare()
-        mp.start()
-        player = mp
-        true
-    } catch (e: Exception) {
-        Log.w(TAG, "Bundled alarm unavailable (${e.message}), using TTS fallback")
-        false
     }
 
     private fun startTts(ctx: Context) {

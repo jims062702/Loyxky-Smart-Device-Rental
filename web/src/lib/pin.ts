@@ -22,3 +22,8 @@ export function randomSalt(bytes = 16): string {
 export function isValidPin(pin: string): boolean {
   return /^\d{4,8}$/.test(pin);
 }
+
+/** Protection password (removes anti-uninstall / anti-factory-reset on a phone): 6–64 characters. */
+export function isValidProtectionPassword(p: string): boolean {
+  return p.length >= 6 && p.length <= 64;
+}

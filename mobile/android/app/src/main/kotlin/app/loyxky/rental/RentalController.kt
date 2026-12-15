@@ -22,12 +22,19 @@ import java.lang.ref.WeakReference
  *                                                  ├─▶ Notifier (sticky countdown, reminders)
  *                                                  ├─▶ AlarmController (max-volume "Bayad!")
  *                                                  ├─▶ MainActivity.applyKiosk (lock task)
+ *                                                  ├─▶ KioskGuard (overlay + bounce-back without Device Owner)
  *                                                  └─▶ EventChannel → Dart (ticks / expired)
+ *
+ * Kiosk rule (rental phones only): the phone is locked to HULAM KO! whenever no session is
+ * running (AVAILABLE, PAUSED, LOCKED). Only ACTIVE frees it. The owner can open it for a
+ * few minutes (owner mode) with the PIN; it locks again by itself.
  */
 object RentalController {
     private const val TAG = "LoyxkyRental"
     private lateinit var app: Context
     private lateinit var store: RentalStore
+    private lateinit var rolePrefs: android.content.SharedPreferences
+    private const val KEY_RENTAL_UNIT = "rentalUnit"
     private val main = Handler(Looper.getMainLooper())
     private var lastCheckpoint = 0L
 
@@ -43,9 +50,14 @@ object RentalController {
         if (initialized) return
         app = ctx.applicationContext
         store = RentalStore(app)
+        rolePrefs = app.getSharedPreferences("loyxky_native_role", Context.MODE_PRIVATE)
         Notifier.createChannels(app)
         state = RentalEngine.reconcileBoot(store.load(), clock())
         store.save(state)
+        // Upgrade from a version without the role flag: a phone with a session is a rental phone.
+        if (!rolePrefs.contains(KEY_RENTAL_UNIT) && state.status != RentalState.AVAILABLE) {
+            rolePrefs.edit().putBoolean(KEY_RENTAL_UNIT, true).commit()
+        }
         if (state.alarmActive) AlarmController.start(app)
         WakeScheduler.schedule(app, state, clock())
     }
@@ -58,7 +70,74 @@ object RentalController {
         -1
     }
 
-    fun snapshot(): Map<String, Any?> = state.toMap(SystemClock.elapsedRealtime())
+    fun snapshot(): Map<String, Any?> = state.toMap(SystemClock.elapsedRealtime()) + mapOf(
+        "rentalUnit" to isRentalUnit,
+        "kiosk" to kioskWanted(),
+        "maintenanceMs" to maintenanceMs,
+        "alarmTesting" to AlarmController.isTesting,
+    )
+
+    // ------------------------------------------------------------ role + kiosk
+
+    /** Signed in as a rental phone. The owner's own phone (admin) never runs the service or the kiosk. */
+    val isRentalUnit: Boolean get() = initialized && rolePrefs.getBoolean(KEY_RENTAL_UNIT, false)
+
+    /** Role never decided yet (fresh install or upgrade): Dart decides on first sign-in. */
+    val roleUnknown: Boolean get() = initialized && !rolePrefs.contains(KEY_RENTAL_UNIT)
+
+    private var maintenanceUntil = 0L
+    val maintenanceMs: Long get() = (maintenanceUntil - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
+
+    /** Locked to the app: rental phone, no running session, and not in owner mode. */
+    fun kioskWanted(s: RentalState = state): Boolean =
+        isRentalUnit && s.status != RentalState.ACTIVE && maintenanceMs == 0L
+
+    fun setRentalUnit(on: Boolean) {
+        val changed = rolePrefs.getBoolean(KEY_RENTAL_UNIT, false) != on || !rolePrefs.contains(KEY_RENTAL_UNIT)
+        rolePrefs.edit().putBoolean(KEY_RENTAL_UNIT, on).commit()
+        if (on) {
+            RentalService.start(app)
+            if (changed) {
+                Notifier.updateLive(app, state, force = true)
+                activity?.let { a -> main.post { a.applyKiosk() } }
+            }
+            emit("state")
+            return
+        }
+        // Owner's phone (admin) or a phone the owner signed out: no session, no kiosk, no notification.
+        maintenanceUntil = 0L
+        if (state.status != RentalState.AVAILABLE || state.alarmActive) {
+            val c = clock()
+            commit(RentalState(anchorElapsed = c.elapsed, anchorWall = c.wall, anchorBoot = c.boot), c)
+        }
+        AlarmController.stop(app)
+        RentalService.stop(app)
+        Notifier.cancelAll(app)
+        KioskGuard.hide(app)
+        activity?.let { a -> main.post { a.applyKiosk() } }
+        emit("state")
+    }
+
+    /** Owner mode: Home, other apps and Settings (incl. managing apps) open for [minutes]. */
+    fun startMaintenance(minutes: Long) {
+        if (!isRentalUnit) return
+        val ms = minutes.coerceIn(1L, 60L) * 60_000L
+        maintenanceUntil = SystemClock.elapsedRealtime() + ms
+        KioskManager.unlockAppControl(app, minutes)
+        KioskGuard.hide(app)
+        activity?.let { a -> main.post { a.applyKiosk() } }
+        emit("state")
+    }
+
+    /** Ends owner mode now (button, timer, any status change, or a new rental). */
+    fun endMaintenance() {
+        if (maintenanceUntil == 0L) return
+        maintenanceUntil = 0L
+        KioskManager.relockAppControl(app)
+        activity?.let { a -> main.post { a.applyKiosk() } }
+        if (kioskWanted()) launchLockScreen()
+        emit("state")
+    }
 
     // ------------------------------------------------------------ inputs
 
@@ -104,8 +183,10 @@ object RentalController {
             }
         }
         handleEffects(effects, next)
+        if (maintenanceUntil != 0L && maintenanceMs == 0L) endMaintenance()
         if (state.alarmActive) AlarmController.enforce(app)
         Notifier.updateLive(app, state)
+        KioskGuard.update(app)
         emit("tick")
     }
 
@@ -119,8 +200,12 @@ object RentalController {
             if (next.alarmActive) AlarmController.start(app) else AlarmController.stop(app)
         }
         if (before.status != next.status) {
-            activity?.let { a -> main.post { a.applyKiosk(next) } }
-            if (next.isLockedLike) launchLockScreen()
+            if (maintenanceUntil != 0L) {
+                maintenanceUntil = 0L
+                KioskManager.relockAppControl(app)
+            }
+            activity?.let { a -> main.post { a.applyKiosk() } }
+            if (kioskWanted(next)) launchLockScreen()
             if (next.status == RentalState.LOCKED) Notifier.lockAlert(app, next) else Notifier.cancelLockAlert(app)
         }
         Notifier.updateLive(app, next, force = true)
@@ -150,7 +235,10 @@ object RentalController {
                 )
                 emit("expired")
             }
-            Effect.TEST_ALARM -> AlarmController.test(app, 5_000L)
+            Effect.TEST_ALARM -> {
+                AlarmController.test(app, 5_000L)
+                emit("state")
+            }
         }
     }
 
@@ -166,10 +254,13 @@ object RentalController {
         if (activityRef?.get() === a) activityRef = null
     }
 
-    /** Bring the Flutter lock screen to the front (Device Owner is exempt from background-launch limits). */
+    /**
+     * Bring the app (lock screen) to the front. Device Owner is exempt from background-launch limits;
+     * without it, the "Display over other apps" permission + KioskGuard's overlay allow it.
+     */
     fun launchLockScreen(delayMs: Long = 0L) {
         main.postDelayed({
-            if (!state.isLockedLike) return@postDelayed
+            if (!kioskWanted()) return@postDelayed
             val i = Intent(app, MainActivity::class.java).addFlags(
                 Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP,
             )
@@ -199,6 +290,8 @@ object RentalController {
             }
         }
     }
+
+    fun emitState() = emit("state")
 
     private fun emit(type: String, extra: Map<String, Any?> = emptyMap()) {
         val s = sink ?: return

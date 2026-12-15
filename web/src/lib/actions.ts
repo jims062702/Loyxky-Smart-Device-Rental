@@ -21,7 +21,7 @@ import {
   type WriteBatch,
 } from 'firebase/firestore';
 import type { User } from 'firebase/auth';
-import { auth, db, provisionDeviceAccount } from './firebase';
+import { auth, checkDeviceCredentials, db, provisionDeviceAccount } from './firebase';
 import { dayKey, priceFor, RATE_PER_HOUR, TEST_SESSION_SECONDS } from './pricing';
 import { hashPin, randomSalt } from './pin';
 import { MAX_UNLOCK_PINS, type CommandType, type Device, type EventType, type Renter } from './types';
@@ -100,21 +100,27 @@ function addEvent(b: WriteBatch, e: EventInput) {
 
 // ---------------------------------------------------------------- sessions
 
+/** Walk-in renters have no renter record: they pay upfront (no utang). */
+export const WALK_IN_NAME = 'Walk-in';
+
 export async function startSession(
   device: Device,
-  renter: Renter,
+  renter: Renter | null,
   seconds: number,
   paid: boolean,
 ): Promise<CommitResult> {
   const amount = priceFor(seconds);
+  if (!renter) paid = true; // utang needs a renter to charge
+  const renterId = renter?.id ?? null;
+  const renterName = renter?.name ?? WALK_IN_NAME;
   const b = writeBatch(db);
   const sRef = doc(collection(db, 'sessions'));
   b.set(sRef, {
     id: sRef.id,
     deviceId: device.id,
     deviceLabel: device.label,
-    renterId: renter.id,
-    renterName: renter.name,
+    renterId,
+    renterName,
     isTestSession: false,
     status: 'ACTIVE',
     startedAt: serverTimestamp(),
@@ -128,23 +134,23 @@ export async function startSession(
   });
   addCommand(b, device, 'START', {
     sessionId: sRef.id,
-    renterId: renter.id,
-    renterName: renter.name,
+    renterId,
+    renterName,
     seconds,
     isTestSession: false,
   });
   addEvent(b, {
     type: 'SESSION_START',
     device,
-    renterId: renter.id,
-    renterName: renter.name,
+    renterId,
+    renterName,
     sessionId: sRef.id,
     seconds,
     amount,
     paid,
     isTestSession: false,
   });
-  if (!paid && amount > 0) {
+  if (!paid && amount > 0 && renter) {
     b.update(doc(db, 'renters', renter.id), {
       total_utang: increment(amount),
       updatedAt: serverTimestamp(),
@@ -370,6 +376,12 @@ export async function provisionDevice(input: {
     createdAt: serverTimestamp(),
     createdBy: uid(),
   });
+  // Kept for the sign-in QR (admins only).
+  await setDoc(doc(db, 'deviceLogins', deviceUid), {
+    email: input.email.trim().toLowerCase(),
+    password: input.password,
+    updatedAt: serverTimestamp(),
+  });
   return deviceUid;
 }
 
@@ -378,7 +390,43 @@ export async function updateDeviceMeta(id: string, data: { label?: string; model
 }
 
 export async function deleteDevice(id: string) {
-  await deleteDoc(doc(db, 'devices', id));
+  const b = writeBatch(db);
+  b.delete(doc(db, 'devices', id));
+  b.delete(doc(db, 'deviceLogins', id));
+  b.delete(doc(db, 'deviceSecrets', id));
+  return commitSmart(b);
+}
+
+// ---------------------------------------------------------------- QR sign-in for rental phones
+
+export interface DeviceLogin {
+  email: string;
+  password: string;
+}
+
+/** Text inside the sign-in QR code. The LOYXKY app on the phone reads it and signs in. */
+export const loginQrPayload = (l: DeviceLogin) => JSON.stringify({ app: 'loyxky', v: 1, email: l.email, password: l.password });
+
+/** A phone's sign-in details, kept so the QR can be shown again (admins only, see firestore.rules). */
+export async function fetchDeviceLogin(deviceId: string): Promise<DeviceLogin | null> {
+  const snap = await getDoc(doc(db, 'deviceLogins', deviceId));
+  if (!snap.exists()) return null;
+  const d = snap.data();
+  return typeof d.email === 'string' && typeof d.password === 'string' ? { email: d.email, password: d.password } : null;
+}
+
+/** For phones added before QR sign-in: checks the password is right, then keeps it for the QR. */
+export async function saveDeviceLogin(device: Device, password: string): Promise<DeviceLogin> {
+  let uid: string;
+  try {
+    uid = await checkDeviceCredentials(device.email, password);
+  } catch {
+    throw new Error("That password doesn't match this phone's account.");
+  }
+  if (uid !== device.id) throw new Error('That account belongs to a different phone.');
+  const login = { email: device.email, password };
+  await setDoc(doc(db, 'deviceLogins', device.id), { ...login, updatedAt: serverTimestamp() });
+  return login;
 }
 
 /**
@@ -431,6 +479,19 @@ export async function saveMasterPin(pin: string) {
     { merge: true },
   );
   b.set(doc(db, 'settings', 'devicePin'), { salt, hash, updatedAt: serverTimestamp() });
+  return commitSmart(b);
+}
+
+/**
+ * Protection password: the only way to remove LOYXKY's anti-uninstall / anti-factory-reset
+ * protection on a rental phone (Owner → Remove protection). Visible to admins; phones get a salted hash.
+ */
+export async function saveProtectionPassword(password: string) {
+  const salt = randomSalt();
+  const hash = await hashPin(password, salt);
+  const b = writeBatch(db);
+  b.set(doc(db, 'settings', 'global'), { protectionPassword: password, updatedAt: serverTimestamp() }, { merge: true });
+  b.set(doc(db, 'settings', 'protection'), { salt, hash, updatedAt: serverTimestamp() });
   return commitSmart(b);
 }
 

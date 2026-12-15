@@ -1,3 +1,5 @@
+@import '@fontsource-variable/inter';
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -8,47 +10,147 @@
   #root {
     min-height: 100%;
   }
+  html {
+    color-scheme: dark;
+  }
   body {
-    background:
-      radial-gradient(1200px 600px at 10% -10%, rgba(45, 212, 191, 0.08), transparent 60%),
-      radial-gradient(900px 500px at 110% 10%, rgba(14, 165, 233, 0.08), transparent 60%),
-      #060a14;
+    @apply bg-ink-950 text-[14px] text-zinc-100 antialiased;
+    font-feature-settings: 'cv11', 'ss01';
     -webkit-tap-highlight-color: transparent;
+    /* One soft light from the top, in the logo's teal. */
+    background-image:
+      radial-gradient(1100px 480px at 55% -220px, rgb(45 212 191 / 0.08), transparent 70%),
+      radial-gradient(800px 400px at 100% -120px, rgb(56 189 248 / 0.05), transparent 70%);
+    background-attachment: fixed;
+    background-repeat: no-repeat;
+  }
+  ::selection {
+    @apply bg-brand-400/30;
   }
   :focus-visible {
-    outline: 2px solid #2dd4bf;
+    outline: 2px solid theme('colors.brand.400');
     outline-offset: 2px;
   }
 }
 
 @layer components {
+  /* ---------- surfaces ---------- */
   .card {
-    @apply rounded-2xl border border-white/5 bg-ink-850/80 backdrop-blur;
+    @apply rounded-2xl border border-white/[0.07];
+    background:
+      linear-gradient(180deg, rgb(255 255 255 / 0.045) 0%, rgb(255 255 255 / 0.012) 100%),
+      #0f0f12;
+    box-shadow:
+      inset 0 1px 0 0 rgb(255 255 255 / 0.05),
+      0 1px 2px 0 rgb(0 0 0 / 0.4),
+      0 20px 40px -28px rgb(0 0 0 / 0.9);
   }
+  .card-hover {
+    @apply transition-[border-color,transform,box-shadow] duration-200 hover:border-white/[0.13];
+  }
+  .well {
+    @apply rounded-xl bg-black/25 ring-1 ring-inset ring-white/[0.06];
+  }
+  .divider {
+    @apply border-white/[0.06];
+  }
+  .icon-tile {
+    @apply grid shrink-0 place-items-center rounded-xl bg-white/[0.04] text-zinc-300 ring-1 ring-inset ring-white/[0.08];
+    box-shadow: inset 0 1px 0 0 rgb(255 255 255 / 0.04);
+  }
+
+  /* ---------- buttons: one primary per view ---------- */
   .btn {
-    @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition
-      active:scale-[.98] disabled:cursor-not-allowed disabled:opacity-50;
+    @apply inline-flex h-9 select-none items-center justify-center gap-2 whitespace-nowrap rounded-[10px] px-3.5 text-[13px]
+      font-medium transition-all duration-150 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-40;
   }
   .btn-primary {
-    @apply btn bg-gradient-to-r from-brand-400 to-brand-sky text-ink-950 hover:brightness-110;
+    @apply btn text-zinc-950 hover:brightness-[1.04];
+    background: linear-gradient(180deg, #ffffff 0%, #e4e4e7 100%);
+    box-shadow:
+      inset 0 1px 0 0 rgb(255 255 255 / 0.9),
+      0 0 0 1px rgb(255 255 255 / 0.12),
+      0 1px 2px 0 rgb(0 0 0 / 0.5),
+      0 8px 20px -8px rgb(255 255 255 / 0.18);
   }
   .btn-ghost {
-    @apply btn border border-white/10 bg-white/5 text-slate-100 hover:bg-white/10;
+    @apply btn bg-white/[0.04] text-zinc-200 hover:bg-white/[0.08] hover:text-white;
+    box-shadow:
+      inset 0 0 0 1px rgb(255 255 255 / 0.08),
+      inset 0 1px 0 0 rgb(255 255 255 / 0.04);
+  }
+  .btn-quiet {
+    @apply btn text-zinc-400 hover:bg-white/[0.05] hover:text-zinc-100;
   }
   .btn-danger {
-    @apply btn bg-red-500 text-white hover:bg-red-400;
+    @apply btn text-white hover:brightness-110;
+    background: linear-gradient(180deg, #ef4444 0%, #dc2626 100%);
+    box-shadow:
+      inset 0 1px 0 0 rgb(255 255 255 / 0.22),
+      0 0 0 1px rgb(239 68 68 / 0.5),
+      0 8px 20px -8px rgb(239 68 68 / 0.45);
   }
   .btn-warn {
-    @apply btn bg-amber-400 text-ink-950 hover:bg-amber-300;
+    @apply btn text-zinc-950 hover:brightness-105;
+    background: linear-gradient(180deg, #fcd34d 0%, #fbbf24 100%);
+    box-shadow: inset 0 1px 0 0 rgb(255 255 255 / 0.4);
   }
+  .btn-icon {
+    @apply btn w-9 bg-white/[0.04] px-0 text-zinc-400 hover:bg-white/[0.08] hover:text-white;
+    box-shadow:
+      inset 0 0 0 1px rgb(255 255 255 / 0.08),
+      inset 0 1px 0 0 rgb(255 255 255 / 0.04);
+  }
+  .btn-sm {
+    @apply h-8 rounded-[9px] px-3 text-[13px];
+  }
+
+  /* ---------- forms ---------- */
   .input {
-    @apply w-full rounded-xl border border-white/10 bg-ink-900 px-3.5 py-2.5 text-sm text-slate-100
-      placeholder:text-slate-500 focus:border-brand-400 focus:outline-none;
+    @apply h-10 w-full rounded-[10px] border border-white/[0.08] bg-black/30 px-3 text-sm text-zinc-100 transition
+      placeholder:text-zinc-600 hover:border-white/[0.14] focus:border-brand-400/50 focus:outline-none focus:ring-4
+      focus:ring-brand-400/10;
+    box-shadow: inset 0 1px 2px 0 rgb(0 0 0 / 0.35);
+  }
+  .input:focus-visible {
+    outline: none;
+  }
+  textarea.input {
+    @apply h-auto py-2.5;
+  }
+  /* PasswordInput has its own show/hide button: hide Edge's built-in one so there aren't two eyes. */
+  input::-ms-reveal,
+  input::-ms-clear {
+    display: none;
   }
   .label {
-    @apply mb-1.5 block text-xs font-medium uppercase tracking-wide text-slate-400;
+    @apply mb-1.5 block text-[13px] font-medium text-zinc-300;
+  }
+
+  /* ---------- type ---------- */
+  .eyebrow {
+    @apply text-[11px] font-medium uppercase tracking-[0.14em] text-zinc-500;
+  }
+  .page-title {
+    @apply text-[28px] font-semibold leading-[1.15] tracking-[-0.03em] text-white;
+  }
+  .page-sub {
+    @apply mt-1.5 text-[14px] text-zinc-400;
+  }
+  .section-title {
+    @apply text-[15px] font-semibold tracking-[-0.01em] text-zinc-50;
   }
   .tabular {
     font-variant-numeric: tabular-nums;
+    font-feature-settings: 'tnum', 'cv11', 'ss01';
+  }
+
+  /* ---------- small display bits ---------- */
+  .pill {
+    @apply inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium ring-1 ring-inset;
+  }
+  .chip {
+    @apply inline-flex h-6 items-center gap-1.5 rounded-md bg-white/[0.03] px-2 text-[11.5px] text-zinc-400 ring-1
+      ring-inset ring-white/[0.06];
   }
 }

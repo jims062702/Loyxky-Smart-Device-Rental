@@ -5,7 +5,8 @@ import { signOut } from 'firebase/auth';
 import { ShieldX } from 'lucide-react';
 import Splash from './components/Splash';
 import Layout from './components/Layout';
-import { ToastProvider } from './components/ui';
+import Logo from './components/Logo';
+import { ErrorBoundary, ToastProvider } from './components/ui';
 import { DeviceActionsProvider } from './components/DeviceActions';
 import { AdminDataProvider } from './hooks/useAdminData';
 import { useAuthRole } from './hooks/useAuthRole';
@@ -26,7 +27,11 @@ export default function App() {
   return (
     <ToastProvider>
       <AnimatePresence>{splash && <Splash key="splash" onDone={done} />}</AnimatePresence>
-      {!splash && <Shell user={user} role={role} loading={loading} refresh={refresh} />}
+      {!splash && (
+        <ErrorBoundary>
+          <Shell user={user} role={role} loading={loading} refresh={refresh} />
+        </ErrorBoundary>
+      )}
     </ToastProvider>
   );
 }
@@ -35,7 +40,7 @@ function Shell({ user, role, loading, refresh }: ReturnType<typeof useAuthRole>)
   if (loading) {
     return (
       <div className="flex min-h-screen items-center justify-center">
-        <img src="/logo.svg" alt="Loading" className="h-14 w-14 animate-pulse" />
+        <Logo className="h-14 w-14 animate-pulse" glow />
       </div>
     );
   }
@@ -43,20 +48,25 @@ function Shell({ user, role, loading, refresh }: ReturnType<typeof useAuthRole>)
   if (role === 'device') return <UnitScreen user={user} />;
   if (role !== 'admin') {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center gap-4 p-6 text-center">
-        <ShieldX size={48} className="text-red-400" />
-        <h1 className="text-xl font-bold">This account has no LOYXKY access</h1>
-        <p className="max-w-sm text-sm text-slate-400">
-          {user.email} is neither the owner/admin nor a provisioned rental unit.
-        </p>
-        <button className="btn-ghost" onClick={() => signOut(auth)}>Sign out</button>
+      <div className="flex min-h-screen items-center justify-center p-6">
+        <div className="w-full max-w-sm">
+          <ShieldX size={20} className="text-red-400" />
+          <h1 className="mt-3 text-base font-semibold">No access</h1>
+          <p className="mt-1 text-sm text-zinc-500">
+            {user.email} isn't an admin or a rental unit account for this shop.
+          </p>
+          <button className="btn-ghost mt-4" onClick={() => signOut(auth)}>Sign out</button>
+        </div>
       </div>
     );
   }
   return (
-    <AdminDataProvider>
-      <DeviceActionsProvider>
-        <BrowserRouter>
+    // The router must wrap the action modals: they contain <Link>s.
+    // Opt in to the React Router v7 behaviour now (silences its two "future flag" warnings).
+    // No route here uses a relative link inside a splat route, so nothing else changes.
+    <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <AdminDataProvider>
+        <DeviceActionsProvider>
           <Routes>
             <Route element={<Layout />}>
               <Route index element={<Dashboard />} />
@@ -67,8 +77,8 @@ function Shell({ user, role, loading, refresh }: ReturnType<typeof useAuthRole>)
               <Route path="*" element={<Navigate to="/" replace />} />
             </Route>
           </Routes>
-        </BrowserRouter>
-      </DeviceActionsProvider>
-    </AdminDataProvider>
+        </DeviceActionsProvider>
+      </AdminDataProvider>
+    </BrowserRouter>
   );
 }

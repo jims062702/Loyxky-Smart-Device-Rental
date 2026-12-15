@@ -143,6 +143,8 @@ export interface Session {
 
 export interface GlobalSettings {
   masterPin: string;
+  /** Removes a phone's anti-uninstall / anti-factory-reset protection (on the phone). Admins only. */
+  protectionPassword?: string;
   ratePerHour: number;
   updatedAt?: Timestamp | null;
 }

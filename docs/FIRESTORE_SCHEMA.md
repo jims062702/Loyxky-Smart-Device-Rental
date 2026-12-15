@@ -18,9 +18,11 @@ meta/owner                      one-time owner claim
 admins/{uid}                    admin accounts
 settings/global                 master PIN (plain) + rate          admin only
 settings/devicePin              salt + hash of master PIN          phones read (offline unlock)
+settings/protection             salt + hash of protection password phones read (remove protection)
 devices/{deviceId}              one rental phone (meta + live state)
   └─ commands/{cmdId}           admin → this phone only
 deviceSecrets/{deviceId}        this phone's owner PINs (plain)    admin read, phone add-only
+deviceLogins/{deviceId}         this phone's sign-in (for the QR)  admin only
 renters/{renterId}              renter profile + total_utang
 sessions/{sessionId}            billing record per rental
 events/{eventId}                append-only ledger (analytics)
@@ -60,6 +62,16 @@ sees "no access".
 | `hash` | string | `hex(sha256("$salt:$masterPin"))` |
 
 Phones cache this hash so the master PIN works **offline**. The plain PIN never reaches a phone.
+
+## `settings/protection` (admins write, phones read)
+| Field | Type | Notes |
+|---|---|---|
+| `salt` | string | random hex |
+| `hash` | string | `hex(sha256("$salt:$protectionPassword"))` |
+
+The **protection password** removes a phone's anti-uninstall / anti-factory-reset protection (on the phone: Owner →
+Remove protection). The plain password is in `settings/global.protectionPassword` (admins only). Phones cache only this
+hash, so it works offline. Until it exists, phones accept the master PIN instead.
 
 ## `devices/{deviceId}`
 **Admin-written metadata:**
@@ -126,6 +138,21 @@ locally, so a command is never applied twice.
 
 Fingerprint is not offered for rental phones. Android only keeps fingerprints while a system screen lock is set,
 and that lock would stop the renter from using the phone.
+
+## `deviceLogins/{deviceId}`: sign-in QR for a phone
+| Field | Type | Notes |
+|---|---|---|
+| `email` | string | the phone's device account |
+| `password` | string | its password, so the admin can show the sign-in QR again later |
+| `updatedAt` | timestamp | |
+
+- **Read and write:** admins only. Phones and renters can never read it.
+- **Written** when the admin creates the phone (*Add phone* on the web, *Create and show QR* in the app), or once
+  through **Sign-in QR** for phones made before QR sign-in. The admin checks the password against Firebase Auth
+  first, so a wrong password never becomes a QR.
+- **Deleted** with the device (web *Remove*).
+- **QR content:** `{"app":"loyxky","v":1,"email":"…","password":"…"}`. The phone's login screen has
+  **Scan QR to sign in**, which reads it and signs in. Treat a printed or photographed QR like the password itself.
 
 ## `renters/{renterId}`
 | Field | Type | Notes |

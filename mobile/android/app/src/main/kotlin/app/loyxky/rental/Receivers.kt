@@ -9,11 +9,34 @@ import android.content.Intent
 import android.os.Build
 import android.util.Log
 
-/** Device Owner entry point. Hardening is applied as soon as the app becomes Device Owner. */
+/**
+ * Device Owner / Device Admin entry point. Hardening is applied as soon as the app becomes Device Owner.
+ * Without Device Owner, an active Device Admin makes Android block Force stop and Clear storage, and
+ * uninstalling first needs the admin turned off: that attempt is interrupted here (screen locks, the
+ * lock screen comes back) unless the owner opened owner mode with the PIN.
+ */
 class LoyxkyDeviceAdminReceiver : DeviceAdminReceiver() {
     override fun onEnabled(context: Context, intent: Intent) {
         super.onEnabled(context, intent)
+        RentalController.init(context)
         KioskManager.applyHardening(context)
+        RentalController.emitState()
+    }
+
+    override fun onDisableRequested(context: Context, intent: Intent): CharSequence {
+        RentalController.init(context)
+        if (RentalController.isRentalUnit && RentalController.maintenanceMs == 0L) {
+            KioskManager.lockNowIfAdmin(context)
+            RentalController.launchLockScreen(400L)
+        }
+        return "HULAM KO! protects this rental phone. Only the owner can turn this off: open HULAM KO!, " +
+            "tap Owner, then Remove protection (needs the protection password)."
+    }
+
+    override fun onDisabled(context: Context, intent: Intent) {
+        super.onDisabled(context, intent)
+        RentalController.init(context)
+        RentalController.emitState()
     }
 }
 
@@ -26,14 +49,17 @@ class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         Log.i("LoyxkyBoot", "Restoring rental state after ${intent.action}")
         RentalController.init(context) // reconciles elapsedRealtime after reboot
+        // The owner's own phone (admin): nothing to restore, no service, no auto-launch.
+        if (!RentalController.isRentalUnit && !RentalController.roleUnknown) return
+        EngineHolder.ensure(context) // Dart side: Firestore sync resumes (and decides the role if unknown)
+        if (!RentalController.isRentalUnit) return
         KioskManager.applyHardening(context)
         RentalService.start(context)
-        EngineHolder.ensure(context) // Dart side: Firestore sync resumes
-        val launch = Intent(context, MainActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
-        if (RentalController.state.isLockedLike) {
+        if (RentalController.kioskWanted()) {
             RentalController.launchLockScreen()
         } else {
+            val launch = Intent(context, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
             runCatching { context.startActivity(launch) }
         }
     }
@@ -43,6 +69,7 @@ class BootReceiver : BroadcastReceiver() {
 class InternalReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         RentalController.init(context)
+        if (!RentalController.isRentalUnit) return
         when (intent.action) {
             ACTION_WAKE -> {
                 RentalService.start(context)

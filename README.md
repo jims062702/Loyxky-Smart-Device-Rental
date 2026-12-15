@@ -1,13 +1,14 @@
 <div align="center">
 
-<img src="web/public/logo.svg" alt="LOYXKY logo" width="120" />
+<img src="mobile/assets/images/logo.png" alt="Logo" width="120" />
 
 # LOYXKY
 
 **SMART DEVICE RENTAL**
 
 Cellphone rental management with a remote device lock.<br />
-Offline-first, tamper-resistant, and runs on free tiers for **₱0 a month**.
+Offline-first, tamper-resistant, and runs on free tiers for **₱0 a month**.<br />
+On Android the app installs as **HULAM KO!**
 
 <p>
   <img src="https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white" alt="Android 8.0+" />
@@ -44,18 +45,21 @@ Offline-first, tamper-resistant, and runs on free tiers for **₱0 a month**.
 ### ⏱️ Rental sessions
 - **₱10 = 1 hour**, billed per minute
 - Start as **Paid** or **Unpaid**, with the renter's previous balance shown
-- Pause, resume, extend, and **Extend & Continue** on a locked phone
-- **Unlock Only (End Session)**
-- **Test Unit - 1 Min** (₱0, not counted in analytics)
+- **Walk-in** sessions with no renter (paid upfront)
+- Pause, resume, extend, and **Extend & continue** on a locked phone
+- **End session** (no extra time, the phone locks)
+- **1-minute test** (₱0, not counted in analytics)
 
 </td>
 <td width="50%" valign="top">
 
 ### 🔒 Lock & alarm
+- The phone stays locked until the owner starts a session
 - Auto-lock at 0:00 into a kiosk lock screen
 - Looping *"Bayad, bayad, bayad, bayad!"* alarm at max volume
 - Bisaya voice reminders at 10 and 5 minutes left
-- Live countdown notification that comes back if swiped away
+- Time left stays on screen while a session is paused
+- Live countdown notification on rental phones only, which comes back if swiped away
 - Remote lock from the admin
 
 </td>
@@ -72,9 +76,13 @@ Offline-first, tamper-resistant, and runs on free tiers for **₱0 a month**.
 <td valign="top">
 
 ### 🔑 Owner control
+- **Sign in a rental phone by scanning a QR code**: no typing emails or passwords
 - **One or more owner PINs per phone** (up to 10, e.g. owner + staff)
 - The same PINs unlock the phone **and** sign the unit out
 - A master PIN as backup; every PIN works offline
+- **Owner mode**: use a rental phone yourself for 15 minutes, then it locks again
+- **Test alarm**: 5 seconds at max volume, then it stops by itself
+- A **protection password** that you can change any time: the only way to uninstall HULAM KO! or reset a rental phone
 - Fingerprint/face on the owner's phone before PINs are revealed
 
 </td>
@@ -113,10 +121,12 @@ Offline-first, tamper-resistant, and runs on free tiers for **₱0 a month**.
 | <img src="https://github.com/recharts.png?size=56" width="28" alt="Recharts" /> | **Recharts** | 2.15 | Analytics charts |
 | <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/reactrouter/reactrouter-original.svg" width="28" alt="React Router" /> | **React Router** | 6.28 | Page routing |
 | <img src="https://cdn.simpleicons.org/lucide" width="28" alt="Lucide" /> | **Lucide** | 0.468 | Icons |
+| <img src="https://api.iconify.design/lucide/qr-code.svg?color=%23888888" width="28" alt="QR code" /> | **qrcode.react** | 4.2 | Sign-in QR for rental phones |
+| <img src="https://cdn.simpleicons.org/googlefonts" width="28" alt="Inter" /> | **Inter** | 5.3 | Typeface (bundled, no font CDN) |
 | <img src="https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/firebase/firebase-original.svg" width="28" alt="Firebase" /> | **Firebase JS SDK** | 11 | Auth + Firestore with offline cache |
 | <picture><source media="(prefers-color-scheme: dark)" srcset="https://cdn.simpleicons.org/vercel/white" /><img src="https://cdn.simpleicons.org/vercel/black" width="28" alt="Vercel" /></picture> | **Vercel** | Hobby | Hosting (free) |
 
-### Android app: owner mode + rental-phone mode
+### Android app (HULAM KO!): admin mode + rental-phone mode
 
 | | Technology | Version | Used for |
 |:-:|---|---|---|
@@ -138,7 +148,8 @@ Offline-first, tamper-resistant, and runs on free tiers for **₱0 a month**.
 | `flutter_tts` | 4.2 | Bisaya voice reminders (alarm fallback) |
 | `shared_preferences` | 2.5 | Local state and PIN hash cache |
 | `crypto` | 3.0 | Salted SHA-256 for PINs |
-| `flutter_svg` | 2.6 | Logo |
+| `mobile_scanner` | 7.5 | Scan the sign-in QR on a rental phone |
+| `qr_flutter` | 4.1 | Show a phone's sign-in QR in admin mode |
 | `material_ui` | 1.1 | Material widgets |
 
 </details>
@@ -200,11 +211,14 @@ stateDiagram-v2
   PAUSED --> ACTIVE: Resume
   ACTIVE --> ACTIVE: Extend
   ACTIVE --> LOCKED: Time is up or remote lock
-  LOCKED --> ACTIVE: Extend & Continue
-  ACTIVE --> AVAILABLE: Unlock Only
-  PAUSED --> AVAILABLE: Unlock Only
-  LOCKED --> AVAILABLE: Unlock Only
+  LOCKED --> ACTIVE: Extend & continue
+  ACTIVE --> AVAILABLE: End session
+  PAUSED --> AVAILABLE: End session
+  LOCKED --> AVAILABLE: End session
 ```
+
+Only **ACTIVE** lets the renter use the phone. In every other state, including **AVAILABLE**, a rental phone
+shows the HULAM KO! lock screen, unless the owner has opened **Owner mode** for 15 minutes.
 
 ## 🚀 Getting started
 
@@ -253,12 +267,18 @@ These need the app to be the phone's **Device Owner** (set once with `adb`).
 |:-:|---|---|---|
 | 1 | Offline immunity | Native engine + local state; Firestore offline queue | `RentalEngine.kt`, `RentalStore.kt` |
 | 2 | Clock tampering | Countdown on `elapsedRealtime()`; `DISALLOW_CONFIG_DATE_TIME` + auto time | `RentalEngine.kt`, `KioskManager.kt` |
-| 3 | Force-stop / clear-data / uninstall | `setUserControlDisabledPackages` + `setUninstallBlocked`; sticky foreground service | `KioskManager.kt`, `RentalService.kt` |
+| 3 | Force-stop / clear data / clear cache / uninstall | `setUserControlDisabledPackages` + `DISALLOW_APPS_CONTROL` + `setUninstallBlocked`; sticky foreground service. Lifted only inside the app with the admin's **protection password** | `KioskManager.kt`, `RentalService.kt` |
 | 4 | Reboot persistence | `BOOT_COMPLETED` receiver; remaining time reconciled after boot | `Receivers.kt`, `RentalEngine.kt` |
 | 5 | Safe mode blocked | `DISALLOW_SAFE_BOOT` | `KioskManager.kt` |
-| 6 | Factory reset blocked | `DISALLOW_FACTORY_RESET` | `KioskManager.kt` |
-| 7 | Kiosk lock | `setLockTaskPackages` + `LOCK_TASK_FEATURE_NONE` | `KioskManager.kt`, `RentalController.kt` |
+| 6 | Factory reset blocked | `DISALLOW_FACTORY_RESET`; Android's "blocked" screen shows a HULAM KO! message | `KioskManager.kt` |
+| 7 | Kiosk lock | `setLockTaskPackages` + `LOCK_TASK_FEATURE_NONE`, on whenever no session is running and after 0:00 | `KioskManager.kt`, `RentalController.kt`, `MainActivity.kt` |
 | 8 | Max alarm volume | `STREAM_ALARM` forced to max; volume-down and mute blocked; Do Not Disturb bypass | `AlarmController.kt`, `MainActivity.kt` |
+
+**Phones that are not Device Owner** get a best-effort fallback instead, turned on from Owner → *Not fully
+protected*: **Device admin** (Android greys out Force stop and Clear storage, and uninstall needs the admin turned
+off first) and **Display over other apps** (`KioskGuard.kt` covers other apps and brings the lock screen back).
+Android's screen pinning is not used, because its *"No, thanks"* button let renters skip the lock. See
+[the setup guide](docs/DEVICE_OWNER_SETUP.md#phones-that-are-not-device-owner).
 
 > [!WARNING]
 > A browser cannot do any of these. **Browser Unit Mode** (for iPhones and tablets) is only a soft lock: the
@@ -287,7 +307,7 @@ These need the app to be the phone's **Device Owner** (set once with `adb`).
 | Guide | What's inside |
 |---|---|
 | [Firebase setup](docs/FIREBASE_SETUP.md) | Project, Auth, Firestore rules, `.env`, Vercel deploy, APK build, key restrictions |
-| [Device Owner setup](docs/DEVICE_OWNER_SETUP.md) | Preparing a rental phone: `adb`, protections, owner PINs, test session |
+| [Device Owner setup](docs/DEVICE_OWNER_SETUP.md) | Preparing a rental phone: `adb`, protections, owner PINs, test session, walk-ins, owner mode, phones without Device Owner |
 | [Firestore schema](docs/FIRESTORE_SCHEMA.md) | Every collection and field, who writes it, and what each event means |
 
 <details>
@@ -311,7 +331,7 @@ LOYXKY_RENTAL/
    │  └─ widgets/  splash · common
    └─ android/app/src/main/kotlin/app/loyxky/rental/
         RentalEngine · RentalStore · RentalController · RentalService · Notifier
-        AlarmController · KioskManager · Receivers · NativeBridge · LoyxkyApplication · MainActivity
+        AlarmController · KioskManager · KioskGuard · Receivers · NativeBridge · LoyxkyApplication · MainActivity
 ```
 
 </details>

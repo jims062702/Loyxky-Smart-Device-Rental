@@ -1,19 +1,83 @@
-import 'package:flutter_svg/flutter_svg.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/theme.dart';
+import 'common.dart';
 
-class LoyxkyLogo extends StatelessWidget {
-  const LoyxkyLogo({super.key, this.size = 40});
+const appName = 'HULAM KO!';
+
+/// The HULAM KO! mascot logo (transparent PNG), with an optional cyan/orange halo.
+class AppLogo extends StatelessWidget {
+  const AppLogo({super.key, this.size = 40, this.glow = false});
+  final double size;
+  final bool glow;
+
+  @override
+  Widget build(BuildContext context) {
+    final img = Image.asset(
+      'assets/images/logo.png',
+      height: size,
+      width: size * 0.853, // logo aspect (780 × 914)
+      fit: BoxFit.contain,
+      filterQuality: FilterQuality.medium,
+      semanticLabel: appName,
+    );
+    if (!glow) return img;
+    return SizedBox(
+      width: size * 1.5,
+      height: size * 1.3,
+      child: Stack(alignment: Alignment.center, children: [
+        Positioned(
+          left: 0,
+          child: _Halo(color: LX.brand, size: size * 0.95),
+        ),
+        Positioned(
+          right: 0,
+          child: _Halo(color: LX.accent, size: size * 0.95),
+        ),
+        img,
+      ]),
+    );
+  }
+}
+
+class _Halo extends StatelessWidget {
+  const _Halo({required this.color, required this.size});
+  final Color color;
   final double size;
 
   @override
-  Widget build(BuildContext context) =>
-      SvgPicture.asset('assets/images/logo.svg', width: size, height: size, semanticsLabel: 'LOYXKY');
+  Widget build(BuildContext context) => Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          gradient: RadialGradient(colors: [color.withValues(alpha: 0.30), color.withValues(alpha: 0)]),
+        ),
+      );
 }
 
-/// Animated splash: centered horizontal split —
-/// logo LEFT of center, "LOYXKY" + "SMART DEVICE RENTAL" RIGHT of center.
+/// "HULAM KO!" wordmark with the brand gradient.
+class Wordmark extends StatelessWidget {
+  const Wordmark({super.key, this.size = 22, this.spacing = 0.5});
+  final double size, spacing;
+
+  @override
+  Widget build(BuildContext context) => ShaderMask(
+        shaderCallback: (r) => const LinearGradient(colors: [Colors.white, Color(0xFFE0F7FB), Color(0xFFFFE3CC)]).createShader(r),
+        child: Text(
+          appName,
+          style: TextStyle(
+            fontSize: size,
+            fontWeight: FontWeight.w800,
+            letterSpacing: spacing,
+            color: Colors.white,
+            height: 1,
+          ),
+        ),
+      );
+}
+
+/// Animated splash: logo rises in with its halo, then the wordmark and tagline.
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key, required this.onDone});
   final VoidCallback onDone;
@@ -23,8 +87,8 @@ class SplashScreen extends StatefulWidget {
 }
 
 class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderStateMixin {
-  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 1900))
-    ..forward().whenComplete(() => Future.delayed(const Duration(milliseconds: 250), widget.onDone));
+  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 1700))
+    ..forward().whenComplete(() => Future.delayed(const Duration(milliseconds: 200), widget.onDone));
 
   Animation<double> _iv(double a, double b, [Curve curve = Curves.easeOutCubic]) =>
       CurvedAnimation(parent: _c, curve: Interval(a, b, curve: curve));
@@ -37,92 +101,41 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
 
   @override
   Widget build(BuildContext context) {
-    final logo = _iv(0.0, 0.45, Curves.elasticOut);
-    final logoFade = _iv(0.0, 0.25);
-    final divider = _iv(0.25, 0.5);
-    final title = _iv(0.3, 0.7);
-    final sub = _iv(0.55, 0.9);
+    final logo = _iv(0.0, 0.5, Curves.easeOutBack);
+    final fade = _iv(0.0, 0.3);
+    final title = _iv(0.35, 0.75);
+    final sub = _iv(0.55, 0.95);
     return Scaffold(
-      backgroundColor: LX.ink950,
-      body: AnimatedBuilder(
-        animation: _c,
-        builder: (context, _) => Stack(
-          alignment: Alignment.center,
-          children: [
-            Opacity(
-              opacity: logoFade.value * 0.9,
-              child: Container(
-                width: 320 * (0.5 + 0.5 * logoFade.value),
-                height: 320 * (0.5 + 0.5 * logoFade.value),
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: RadialGradient(colors: [LX.brand.withValues(alpha: 0.18), Colors.transparent]),
+      body: Backdrop(
+        child: AnimatedBuilder(
+          animation: _c,
+          builder: (context, _) => Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Opacity(
+                  opacity: fade.value,
+                  child: Transform.translate(
+                    offset: Offset(0, 24 * (1 - logo.value)),
+                    child: Transform.scale(scale: 0.82 + 0.18 * logo.value, child: const AppLogo(size: 150, glow: true)),
+                  ),
                 ),
-              ),
+                const SizedBox(height: 18),
+                Opacity(
+                  opacity: title.value,
+                  child: Transform.translate(
+                    offset: Offset(0, 12 * (1 - title.value)),
+                    child: Wordmark(size: 40, spacing: 1 + 5 * (1 - title.value)),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Opacity(
+                  opacity: sub.value,
+                  child: const Eyebrow('Phone rental · On time, every time', color: LX.muted),
+                ),
+              ],
             ),
-            Center(
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Opacity(
-                    opacity: logoFade.value,
-                    child: Transform.translate(
-                      offset: Offset(-32 * (1 - logoFade.value), 0),
-                      child: Transform.scale(scale: 0.6 + 0.4 * logo.value, child: const LoyxkyLogo(size: 84)),
-                    ),
-                  ),
-                  const SizedBox(width: 18),
-                  Container(
-                    width: 1.5,
-                    height: 64 * divider.value,
-                    decoration: const BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [Colors.transparent, LX.brand, Colors.transparent],
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 18),
-                  Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Opacity(
-                        opacity: title.value,
-                        child: Transform.translate(
-                          offset: Offset(32 * (1 - title.value), 0),
-                          child: ShaderMask(
-                            shaderCallback: (r) =>
-                                const LinearGradient(colors: [Colors.white, LX.brand, LX.sky]).createShader(r),
-                            child: Text(
-                              'LOYXKY',
-                              style: TextStyle(
-                                fontSize: 48,
-                                fontWeight: FontWeight.w900,
-                                color: Colors.white,
-                                letterSpacing: 8 * (1 - title.value),
-                                height: 1,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Opacity(
-                        opacity: sub.value,
-                        child: const Text(
-                          'SMART DEVICE RENTAL',
-                          style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 3.5, color: LX.muted),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );

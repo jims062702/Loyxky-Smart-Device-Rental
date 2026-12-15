@@ -1,8 +1,10 @@
 package app.loyxky.rental
 
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.Handler
@@ -17,6 +19,7 @@ import androidx.core.content.ContextCompat
  * (and the cached Flutter engine with its Firestore listener) alive while the renter
  * uses other apps. START_STICKY + stopWithTask=false: it comes back if killed.
  * Nothing here ever writes to Firestore.
+ * Runs ONLY on rental phones (never on the owner's phone in admin mode).
  */
 class RentalService : Service() {
     private val handler = Handler(Looper.getMainLooper())
@@ -27,16 +30,34 @@ class RentalService : Service() {
         }
     }
 
+    /** Screen on / unlocked: put the lock screen back at once (no waiting for the next tick). */
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) = KioskGuard.update(context)
+    }
+
     override fun onCreate() {
         super.onCreate()
         RentalController.init(this)
         goForeground()
+        if (!RentalController.isRentalUnit) {
+            stopSelf()
+            return
+        }
         handler.post(ticker)
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_USER_PRESENT)
+        }
+        runCatching { ContextCompat.registerReceiver(this, screenReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED) }
         running = true
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         goForeground()
+        if (!RentalController.isRentalUnit) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
         if (intent?.action == ACTION_REPOST) Notifier.updateLive(this, RentalController.state, force = true)
         return START_STICKY
     }
@@ -57,13 +78,16 @@ class RentalService : Service() {
     /** Swiped away from Recents: make sure enforcement continues. */
     override fun onTaskRemoved(rootIntent: Intent?) {
         super.onTaskRemoved(rootIntent)
+        if (!RentalController.isRentalUnit) return
         start(applicationContext)
-        if (RentalController.state.isLockedLike) RentalController.launchLockScreen(500L)
+        if (RentalController.kioskWanted()) RentalController.launchLockScreen(500L)
     }
 
     override fun onDestroy() {
         handler.removeCallbacks(ticker)
+        if (running) runCatching { unregisterReceiver(screenReceiver) }
         running = false
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         super.onDestroy()
     }
 
@@ -76,7 +100,13 @@ class RentalService : Service() {
         var running = false
             private set
 
+        fun stop(ctx: Context) {
+            runCatching { ctx.stopService(Intent(ctx, RentalService::class.java)) }
+        }
+
+        /** Rental phones only: the owner's phone never gets the service or its permanent notification. */
         fun start(ctx: Context, action: String? = null) {
+            if (!RentalController.isRentalUnit) return
             val i = Intent(ctx, RentalService::class.java).apply { this.action = action }
             try {
                 ContextCompat.startForegroundService(ctx, i)

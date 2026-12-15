@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -15,6 +16,7 @@ import 'device_sync.dart';
 ///   Firestore commands for THIS deviceId ─▶ native engine ─▶ ack + state publish
 ///   native expiry queue ─▶ DEVICE_LOCK event
 ///   settings/devicePin ─▶ local master PIN hash cache (offline owner unlock)
+///   settings/protection ─▶ local protection-password hash (remove anti-uninstall, offline)
 ///   devices/{id}.unlockPins ─▶ local owner-PIN hash cache + "Add owner PIN" screen
 ///   renters/{current} ─▶ "Utang: ₱X" in the sticky notification
 /// Lives in the cached Flutter engine, so it keeps running behind other apps.
@@ -27,6 +29,17 @@ class DeviceController extends ChangeNotifier {
 
   NativeState state = const NativeState();
   String label = '';
+
+  /// Longest remaining time seen for the current session (start + extensions): the ring's 100%.
+  int _totalMs = 0;
+  String? _totalFor;
+  double get progress => _totalMs <= 0 ? 0 : (state.remainingMs / _totalMs).clamp(0.0, 1.0);
+
+  bool get deviceOwner => protections['deviceOwner'] ?? false;
+
+  /// Hard protections (Device Owner) or at least Device Admin + overlay (best effort).
+  bool get protectedFully => deviceOwner;
+  bool get protectedPartly => !deviceOwner && (protections['deviceAdmin'] ?? false) && (protections['overlay'] ?? false);
   Map<String, bool> protections = const {};
   String? reminder;
   bool reminderUrgent = false;
@@ -57,11 +70,12 @@ class DeviceController extends ChangeNotifier {
     _applied = _prefs!.getStringList('loyxky.appliedCmds') ?? [];
     await LocalNotifs.requestPermission();
     try {
-      await NativeRental.ensureService();
+      await NativeRental.ensureService(); // rental phone: role flag, service, kiosk
       protections = await NativeRental.applyHardening();
       final info = await NativeRental.appInfo();
       sync.appVersion = info['versionName'] as String? ?? '1.0.0';
       state = await NativeRental.getState();
+      _restoreTotal();
     } catch (e) {
       debugPrint('[LOYXKY] native layer unavailable: $e');
     }
@@ -81,6 +95,12 @@ class DeviceController extends ChangeNotifier {
         PinCache.save(d['salt'] as String, d['hash'] as String);
       }
     }, onError: (_) {}));
+    _subs.add(_db.collection('settings').doc('protection').snapshots().listen((s) {
+      final d = s.data();
+      if (d != null && d['salt'] is String && d['hash'] is String) {
+        ProtectionCache.save(d['salt'] as String, d['hash'] as String);
+      }
+    }, onError: (_) {}));
 
     _watchRenter();
     await _drainPending();
@@ -92,6 +112,7 @@ class DeviceController extends ChangeNotifier {
   void _onNative(NativeState s) {
     final renterChanged = s.renterId != state.renterId;
     state = s;
+    _trackTotal();
     switch (s.type) {
       case 'expired':
         reminder = null;
@@ -141,7 +162,7 @@ class DeviceController extends ChangeNotifier {
     setupLabel = requestedLabel.isEmpty ? 'Owner' : requestedLabel;
     if (setupRequested && !wasRequested) {
       NativeRental.bringToFront().catchError((_) {});
-      LocalNotifs.show(8104, 'Add owner PIN: $setupLabel', 'Owner: open LOYXKY on this phone and type the new PIN.');
+      LocalNotifs.show(8104, 'Add owner PIN: $setupLabel', 'Owner: open HULAM KO! on this phone and type the new PIN.');
     }
     final fromCache = snap.metadata.isFromCache;
     // Publish once on start, and again on every offline → online transition.
@@ -186,6 +207,7 @@ class DeviceController extends ChangeNotifier {
       }..removeWhere((_, v) => v == null);
       try {
         state = await NativeRental.applyCommand(cmd);
+        _trackTotal();
       } catch (e) {
         debugPrint('[LOYXKY] applyCommand failed: $e');
         continue;
@@ -195,6 +217,8 @@ class DeviceController extends ChangeNotifier {
       await _prefs?.setStringList('loyxky.appliedCmds', _applied);
       sync.ack(doc.id, state);
       _announce(type, c);
+      // A new rental always starts fully locked down, even if the owner opened app settings earlier.
+      if (type == 'START') await refreshProtections();
       if (type != 'START' && type != 'EXTEND') reminder = null;
       _watchRenter();
       notifyListeners();
@@ -207,7 +231,7 @@ class DeviceController extends ChangeNotifier {
         final secs = (c['seconds'] as num?)?.toInt() ?? 0;
         LocalNotifs.show(
           8101,
-          c['isTestSession'] == true ? 'LOYXKY TEST MODE started' : 'LOYXKY session started',
+          c['isTestSession'] == true ? 'Test mode started' : 'Session started',
           '${formatDuration(secs)} • ${c['renterName'] ?? ''}',
         );
       case 'EXTEND':
@@ -250,9 +274,41 @@ class DeviceController extends ChangeNotifier {
 
   // ------------------------------------------------------------ owner actions (after owner PIN)
 
+  // ------------------------------------------------------------ session ring
+
+  void _trackTotal() {
+    final id = state.sessionId;
+    if (id == null || state.status == 'AVAILABLE') {
+      _totalFor = null;
+      _totalMs = 0;
+      return;
+    }
+    if (id != _totalFor) {
+      _totalFor = id;
+      _totalMs = state.remainingMs;
+    }
+    if (state.remainingMs > _totalMs) {
+      _totalMs = state.remainingMs;
+      _prefs?.setString('loyxky.ringTotal', '$id:$_totalMs');
+    } else if (_prefs?.getString('loyxky.ringTotal')?.startsWith('$id:') != true) {
+      _prefs?.setString('loyxky.ringTotal', '$id:$_totalMs');
+    }
+  }
+
+  void _restoreTotal() {
+    final saved = _prefs?.getString('loyxky.ringTotal');
+    final id = state.sessionId;
+    if (saved != null && id != null && saved.startsWith('$id:')) {
+      _totalFor = id;
+      _totalMs = int.tryParse(saved.substring(id.length + 1)) ?? state.remainingMs;
+    }
+    _trackTotal();
+  }
+
   Future<void> ownerExtend(int seconds, bool paid) async {
     final before = state;
     state = await NativeRental.applyCommand({'type': 'EXTEND', 'addSeconds': seconds});
+    _trackTotal();
     sync.reportOwnerExtend(before, state, seconds, paid);
     notifyListeners();
   }
@@ -283,6 +339,45 @@ class DeviceController extends ChangeNotifier {
     sync.protections = protections;
     sync.publish(state);
     notifyListeners();
+  }
+
+  /// Re-reads the protection status (e.g. after the owner comes back from Android Settings).
+  /// Read-only: unlike [refreshProtections] it does not re-apply policies, so owner mode stays open.
+  Future<void> reloadProtections() async {
+    try {
+      protections = await NativeRental.protections();
+      state = await NativeRental.getState();
+    } catch (_) {
+      return;
+    }
+    sync.deviceOwner = deviceOwner;
+    sync.protections = protections;
+    notifyListeners();
+  }
+
+  /// Owner mode (after the owner PIN): Home, other apps and Settings (incl. managing apps)
+  /// open for [minutes]. Locks again by itself, on any status change, and when a rental starts.
+  Future<void> startOwnerMode({int minutes = 15}) async {
+    state = await NativeRental.startMaintenance(minutes: minutes);
+    protections = await NativeRental.protections();
+    sync.protections = protections;
+    sync.publish(state);
+    notifyListeners();
+  }
+
+  Future<void> endOwnerMode() async {
+    state = await NativeRental.endMaintenance();
+    protections = await NativeRental.protections();
+    sync.protections = protections;
+    sync.publish(state);
+    notifyListeners();
+  }
+
+  /// Owner (after the PIN): sign this unit out. Releases the kiosk and the rental notification.
+  Future<void> signOutUnit() async {
+    await NativeRental.setRentalUnit(false);
+    await UnitPinCache.clear();
+    await FirebaseAuth.instance.signOut();
   }
 
   void dismissReminder() {

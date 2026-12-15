@@ -15,6 +15,10 @@ class NativeState {
     this.lockReason,
     this.utang = 0,
     this.reminderMinutes,
+    this.rentalUnit = false,
+    this.kiosk = false,
+    this.maintenanceMs = 0,
+    this.alarmTesting = false,
   });
 
   final String type, status;
@@ -24,7 +28,18 @@ class NativeState {
   final double utang;
   final int? reminderMinutes;
 
+  /// Signed in as a rental phone (role flag in the native layer).
+  final bool rentalUnit;
+
+  /// Phone is held on HULAM KO! right now (no running session, not in owner mode).
+  final bool kiosk;
+
+  /// Owner mode time left (Home / apps / Settings open), 0 when off.
+  final int maintenanceMs;
+  final bool alarmTesting;
+
   bool get isLockedLike => status == 'LOCKED' || status == 'PAUSED';
+  bool get inOwnerMode => maintenanceMs > 0;
   int get remainingSeconds => (remainingMs / 1000).ceil();
 
   factory NativeState.fromMap(Map<dynamic, dynamic> m) => NativeState(
@@ -39,6 +54,10 @@ class NativeState {
         lockReason: m['lockReason'] as String?,
         utang: (m['utang'] as num?)?.toDouble() ?? 0,
         reminderMinutes: (m['minutes'] as num?)?.toInt(),
+        rentalUnit: m['rentalUnit'] as bool? ?? false,
+        kiosk: m['kiosk'] as bool? ?? false,
+        maintenanceMs: (m['maintenanceMs'] as num?)?.toInt() ?? 0,
+        alarmTesting: m['alarmTesting'] as bool? ?? false,
       );
 }
 
@@ -66,7 +85,23 @@ class NativeRental {
     return list.map((e) => Map<String, dynamic>.from(e as Map)).toList();
   }
 
+  /// Rental phone signed in: sets the native role flag, starts the service and the kiosk.
   static Future<void> ensureService() => _m.invokeMethod('ensureService');
+
+  /// false on the owner's phone (admin) or when the owner signs a rental phone out:
+  /// no service, no permanent notification, no kiosk.
+  static Future<void> setRentalUnit(bool on) => _m.invokeMethod('setRentalUnit', {'on': on});
+
+  /// Owner mode: Home, other apps and Settings open for [minutes], then it locks again by itself.
+  static Future<NativeState> startMaintenance({int minutes = 15}) async =>
+      NativeState.fromMap(await _m.invokeMethod<Map<dynamic, dynamic>>('startMaintenance', {'minutes': minutes}) ?? const {});
+
+  static Future<NativeState> endMaintenance() async =>
+      NativeState.fromMap(await _m.invokeMethod<Map<dynamic, dynamic>>('endMaintenance') ?? const {});
+
+  static Future<bool> requestDeviceAdmin() async => await _m.invokeMethod<bool>('requestDeviceAdmin') ?? false;
+  static Future<bool> requestOverlayPermission() async =>
+      await _m.invokeMethod<bool>('requestOverlayPermission') ?? false;
 
   static Future<Map<String, bool>> applyHardening({bool blockUsbDebugging = false}) async =>
       _bools(await _m.invokeMethod('applyHardening', {'blockUsbDebugging': blockUsbDebugging}));
@@ -76,6 +111,10 @@ class NativeRental {
 
   static Future<Map<String, bool>> protections() async => _bools(await _m.invokeMethod('protections'));
 
+  /// Owner only: allow managing apps in Settings for [minutes]. LOYXKY itself stays protected.
+  static Future<Map<String, bool>> unlockAppControl({int minutes = 15}) async =>
+      _bools(await _m.invokeMethod('unlockAppControl', {'minutes': minutes}));
+
   static Future<void> testAlarm({int ms = 5000}) => _m.invokeMethod('testAlarm', {'ms': ms});
   static Future<void> stopTestAlarm() => _m.invokeMethod('stopTestAlarm');
   static Future<void> showLockScreen() => _m.invokeMethod('showLockScreen');
@@ -83,6 +122,7 @@ class NativeRental {
   static Future<void> requestBatteryExemption() => _m.invokeMethod('requestBatteryExemption');
   static Future<void> openExactAlarmSettings() => _m.invokeMethod('openExactAlarmSettings');
   static Future<void> openDndAccessSettings() => _m.invokeMethod('openDndAccessSettings');
+  static Future<bool> requestUninstall() async => await _m.invokeMethod<bool>('requestUninstall') ?? false;
 
   static Future<Map<String, dynamic>> appInfo() async =>
       Map<String, dynamic>.from(await _m.invokeMethod<Map<dynamic, dynamic>>('appInfo') ?? const {});

@@ -17,8 +17,11 @@ class LoyxkyApplication : Application() {
         super.onCreate()
         EngineHolder.ensure(this)
         RentalController.init(this)
-        KioskManager.applyHardening(this)
-        RentalService.start(this)
+        // Rental phones only. The owner's phone (admin) gets no service and no permanent notification.
+        if (RentalController.isRentalUnit) {
+            KioskManager.applyHardening(this)
+            RentalService.start(this)
+        }
     }
 }
 
