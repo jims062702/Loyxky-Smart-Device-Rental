@@ -74,8 +74,21 @@ class _RootState extends State<_Root> {
     // The owner's own phone: no rental service, no permanent notification, no kiosk.
     if (role == _Role.admin && NativeRental.supported) {
       NativeRental.setRentalUnit(false).catchError((_) {});
+      _releaseLeftoverAdmin();
     }
     if (mounted) setState(() => _role = role);
+  }
+
+  /// A phone that was once a rental phone keeps Device Admin, and Android refuses to uninstall an app
+  /// that is a Device Admin. The owner's phone needs none of it, so it is released here.
+  /// Device Owner phones are set up on purpose and are left alone.
+  Future<void> _releaseLeftoverAdmin() async {
+    try {
+      final p = await NativeRental.protections();
+      if (p['deviceAdmin'] == true && p['deviceOwner'] != true) {
+        await NativeRental.removeHardening(releaseDeviceOwner: true);
+      }
+    } catch (_) {}
   }
 
   Future<_Role> _resolveRole(String uid) async {

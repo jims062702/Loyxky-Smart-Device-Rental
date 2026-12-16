@@ -182,6 +182,8 @@ any app fully lock it. The Owner panel then shows **Not fully protected** with t
 
 What still gets through without Device Owner:
 - Uninstall is possible after turning the device admin off in Settings, and factory reset and safe mode are not blocked.
+  (On Samsung: Settings → Security and privacy → More security settings → Device admin apps → HULAM KO! →
+  Deactivate.) Signing the phone in as the **owner** (admin account) turns the device admin off by itself.
 - The renter can pull down the notification shade, and can reach another app for a moment before HULAM KO! comes back.
 - HULAM KO! no longer uses Android's screen pinning on these phones, because its *"No, thanks"* button let the renter
   skip the lock.
