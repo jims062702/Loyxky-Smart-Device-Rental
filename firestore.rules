@@ -7,8 +7,9 @@ rules_version = '2';
 //   * Admin writes commands, billing (sessions/events/renters) and device metadata.
 //   * A rental phone (device account, uid == deviceId) is the ONLY writer of its
 //     live state (status, remainingSeconds, anchorAt, ...), and may only ACK its
-//     own commands, log device-side events, and RAISE (never lower) its current
-//     renter's utang when the owner extends on-device as "Unpaid".
+//     own commands, log device-side events, RAISE (never lower) its current
+//     renter's utang when the owner extends on-device as "Unpaid", and hand the
+//     renter's unused time back to their saved time when the session ends.
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -139,15 +140,26 @@ service cloud.firestore {
     }
 
     // ---------- renters ----------
+    // saved_seconds: paid time the renter has not used yet. Starting a session moves all of it onto
+    // the phone (admin); ending a session moves what is left back (the phone, which runs the clock).
     match /renters/{renterId} {
+      // The phone may only ADD saved time, and never more than the time it last reported
+      // (get() reads the device doc as it was before this write, so that is the time left on it).
+      function savedTimeReturnOk() {
+        let before = resource.data.get('saved_seconds', 0);
+        let after = request.resource.data.get('saved_seconds', 0);
+        return after == before
+          || (after > before && after - before <= myDevice().remainingSeconds);
+      }
       allow read: if isAdmin()
         || (isDeviceAccount() && myDevice().renterId == renterId);
       allow create, delete: if isAdmin();
       allow update: if isAdmin()
         || (isDeviceAccount()
             && myDevice().renterId == renterId
-            && onlyChanges(['total_utang', 'updatedAt'])
-            && request.resource.data.total_utang >= resource.data.total_utang);
+            && onlyChanges(['total_utang', 'saved_seconds', 'updatedAt'])
+            && request.resource.data.total_utang >= resource.data.total_utang
+            && savedTimeReturnOk());
     }
 
     // ---------- sessions (billing record per rental) ----------
@@ -159,7 +171,8 @@ service cloud.firestore {
         || (isDeviceAccount()
             && resource.data.deviceId == request.auth.uid
             && onlyChanges(['status', 'endedAt', 'lockedAt', 'purchasedSeconds',
-                            'amountTotal', 'amountPaid', 'amountUnpaid', 'updatedAt']));
+                            'amountTotal', 'amountPaid', 'amountUnpaid',
+                            'savedSecondsReturned', 'updatedAt']));
     }
 
     // ---------- events (append-only audit + analytics ledger) ----------

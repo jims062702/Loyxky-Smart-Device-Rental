@@ -71,12 +71,19 @@ class AdminActions {
     });
   }
 
-  /// Walk-in renters have no renter record, so they always pay upfront (no utang).
+  /// Walk-in renters have no renter record: they pay upfront (no utang) and have no saved time.
   static const walkInName = 'Walk-in';
 
-  static Future<String> startSession(DeviceDoc d, Renter? r, int seconds, bool paid) {
-    final amount = priceFor(seconds);
-    if (r == null) paid = true;
+  /// Starts a rental. A renter's whole saved time goes onto the phone, plus [addSeconds] bought now
+  /// (paid, or added to their utang). Only the time bought now is charged. Walk-ins must buy time.
+  static Future<String> startSession(DeviceDoc d, Renter? r, int addSeconds, bool paid) {
+    final saved = r?.savedSeconds ?? 0;
+    final seconds = saved + (addSeconds < 0 ? 0 : addSeconds);
+    if (seconds <= 0) {
+      throw StateError(r != null ? '${r.name} has no saved time. Add time to start.' : 'Choose how long to rent.');
+    }
+    final amount = priceFor(addSeconds);
+    if (r == null || amount == 0) paid = true; // utang needs a renter and something to charge
     final renterName = r?.name ?? walkInName;
     final b = _db.batch();
     final s = _db.collection('sessions').doc();
@@ -90,7 +97,8 @@ class AdminActions {
       'status': 'ACTIVE',
       'startedAt': FieldValue.serverTimestamp(),
       'endedAt': null,
-      'purchasedSeconds': seconds,
+      'purchasedSeconds': addSeconds,
+      'savedSecondsUsed': saved,
       'amountTotal': amount,
       'amountPaid': paid ? amount : 0,
       'amountUnpaid': paid ? 0 : amount,
@@ -104,14 +112,48 @@ class AdminActions {
       'seconds': seconds,
       'isTestSession': false,
     });
+    // `seconds` on the event is time SOLD now (analytics counts it once); saved time was sold earlier.
     _event(b, 'SESSION_START',
-        d: d, renterId: r?.id, renterName: renterName, sessionId: s.id, seconds: seconds, amount: amount, paid: paid, isTest: false);
-    if (!paid && amount > 0 && r != null) {
+        d: d,
+        renterId: r?.id,
+        renterName: renterName,
+        sessionId: s.id,
+        seconds: addSeconds,
+        amount: amount,
+        paid: paid,
+        isTest: false,
+        note: saved > 0 ? 'Used ${formatDuration(saved)} saved time' : null);
+    final addUtang = !paid && amount > 0;
+    if (r != null && (saved > 0 || addUtang)) {
       b.update(_db.collection('renters').doc(r.id), {
-        'total_utang': FieldValue.increment(amount),
+        if (saved > 0) 'saved_seconds': FieldValue.increment(-saved),
+        if (addUtang) 'total_utang': FieldValue.increment(amount),
         'updatedAt': FieldValue.serverTimestamp(),
       });
     }
+    return _commit(b);
+  }
+
+  /// Adds time to a renter, paid or as utang. If they are on a phone right now ([phone]) it goes
+  /// straight onto it (an extend; from "time's up" it also unlocks). Otherwise it is saved for next time.
+  static Future<String> addRenterTime(Renter r, int seconds, bool paid, DeviceDoc? phone) {
+    if (seconds < 60) throw StateError('Add at least 1 minute.');
+    if (phone != null) return extend(phone, seconds, paid, wasLocked: phone.needsAttention(DateTime.now()));
+    final amount = priceFor(seconds);
+    final b = _db.batch()
+      ..update(_db.collection('renters').doc(r.id), {
+        'saved_seconds': FieldValue.increment(seconds),
+        if (!paid && amount > 0) 'total_utang': FieldValue.increment(amount),
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+    _event(b, 'TIME_PURCHASE',
+        renterId: r.id,
+        renterName: r.name,
+        seconds: seconds,
+        amount: amount,
+        paid: paid || amount == 0,
+        isTest: false,
+        note: 'Added to saved time');
     return _commit(b);
   }
 
@@ -195,11 +237,12 @@ class AdminActions {
     return _commit(b);
   }
 
-  /// "Unlock Only (End Session)": no extra time; phone returns to AVAILABLE.
-  static Future<String> unlockOnly(DeviceDoc d) {
+  /// "End session": no extra time; the phone locks until the next rental. With [saveTime] the phone moves
+  /// the time left back to the renter's saved time when it applies this (it runs the clock, so it is exact).
+  static Future<String> unlockOnly(DeviceDoc d, {bool saveTime = true}) {
     final b = _db.batch();
-    _command(b, d, 'UNLOCK_END');
-    _event(b, 'DEVICE_UNLOCK', d: d, note: 'Unlock Only (End Session)');
+    _command(b, d, 'UNLOCK_END', {'saveTime': saveTime});
+    _event(b, 'DEVICE_UNLOCK', d: d, note: saveTime ? 'End session' : 'End session (time not saved)');
     if (d.sessionId != null) {
       b.update(_db.collection('sessions').doc(d.sessionId), {
         'status': 'ENDED',

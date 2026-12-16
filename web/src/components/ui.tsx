@@ -1,5 +1,5 @@
 import { Component, createContext, useCallback, useContext, useId, useState, type ErrorInfo, type InputHTMLAttributes, type ReactNode } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, motion, PresenceContext } from 'framer-motion';
 import { CheckCircle2, CloudOff, Eye, EyeOff, Info, RotateCw, TriangleAlert, X } from 'lucide-react';
 import { DURATION_PRESETS, formatDuration, formatPeso, priceFor } from '../lib/pricing';
 import type { CommitResult } from '../lib/actions';
@@ -210,7 +210,8 @@ export function Modal({
           className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 backdrop-blur-[6px] sm:items-center sm:p-4"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
+          // A closing modal stops catching clicks at once, so the page is never blocked by its fading backdrop.
+          exit={{ opacity: 0, pointerEvents: 'none' }}
           transition={{ duration: 0.18 }}
           onMouseDown={(e) => e.target === e.currentTarget && onClose()}
         >
@@ -298,7 +299,11 @@ export function Segmented<T extends string | boolean>({
   label?: string;
 }) {
   const group = useId();
+  // The sliding highlight is a shared-layout animation (layoutId). Inside a closing modal, framer-motion waits for
+  // it to "exit" and that never finishes, so the modal's invisible backdrop stayed on screen and blocked every
+  // click. Taking the control out of the surrounding exit animation lets the modal unmount normally.
   return (
+    <PresenceContext.Provider value={null}>
     <div className="well inline-flex p-1" role="radiogroup" aria-label={label}>
       {options.map((o) => {
         const on = value === o.value;
@@ -325,6 +330,7 @@ export function Segmented<T extends string | boolean>({
         );
       })}
     </div>
+    </PresenceContext.Provider>
   );
 }
 
@@ -384,7 +390,13 @@ export function DurationPicker({
           <input className="input tabular" name="minutes" type="number" min={0} max={59} value={m} onChange={(e) => set(h, Number(e.target.value))} />
         </label>
         <p className="tabular pb-2 text-sm text-zinc-500">
-          {formatDuration(seconds)} = <span className="font-medium text-zinc-100">{free ? '₱0.00' : formatPeso(priceFor(seconds))}</span>
+          {seconds === 0 ? (
+            'Nothing added'
+          ) : (
+            <>
+              {formatDuration(seconds)} = <span className="font-medium text-zinc-100">{free ? '₱0.00' : formatPeso(priceFor(seconds))}</span>
+            </>
+          )}
         </p>
       </div>
     </div>

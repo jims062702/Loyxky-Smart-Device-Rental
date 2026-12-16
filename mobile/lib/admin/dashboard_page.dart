@@ -193,12 +193,7 @@ class _LockedSection extends StatelessWidget {
       );
 }
 
-Future<void> _unlockOnly(BuildContext context, DeviceDoc d) async {
-  if (await confirmDialog(context, 'End the session?',
-      '${d.label} gets no extra time. The session ends and the phone locks until the next rental.', 'End session')) {
-    if (context.mounted) await runAction(context, '${d.label}: session ended', () => AdminActions.unlockOnly(d));
-  }
-}
+Future<void> _unlockOnly(BuildContext context, DeviceDoc d) => endSession(context, d);
 
 Future<void> _lock(BuildContext context, DeviceDoc d) async {
   if (await confirmDialog(context, 'Lock this phone now?',

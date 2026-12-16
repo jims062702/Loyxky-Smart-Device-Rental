@@ -129,6 +129,44 @@ class DeviceSync {
     _fire(b);
   }
 
+  // ------------------------------------------------------------ renter saved time
+
+  /// Time left that goes back to the renter's saved time when a session ends (renters only, never tests).
+  static int leftoverToSave(NativeState before) {
+    if (before.renterId == null || before.isTestSession || before.status == 'AVAILABLE') return 0;
+    return before.remainingSeconds;
+  }
+
+  /// Moves [seconds] back to the renter's saved time. Must share a batch with the state write that ends
+  /// the session: the rules check it against the time this phone last reported, while the renter is on it.
+  void _returnSavedTime(WriteBatch b, NativeState before, int seconds) {
+    if (seconds <= 0 || before.renterId == null) return;
+    b.update(_db.collection('renters').doc(before.renterId), {
+      'saved_seconds': FieldValue.increment(seconds),
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+    _event(b, before, 'TIME_SAVED', seconds: seconds, note: 'Time left saved for the next rental');
+    if (before.sessionId != null) {
+      b.update(_db.collection('sessions').doc(before.sessionId), {
+        'savedSecondsReturned': seconds,
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+    }
+  }
+
+  /// Admin "End session" applied here: ack + new state, and the renter keeps [savedSeconds].
+  void ackEndSession(String cmdId, NativeState before, NativeState after, {required int savedSeconds}) {
+    final b = _db.batch()
+      ..update(_dev.collection('commands').doc(cmdId), {
+        'processed': true,
+        'processedAt': FieldValue.serverTimestamp(),
+        'result': 'applied',
+      })
+      ..update(_dev, _state(after, ackId: cmdId));
+    _returnSavedTime(b, before, savedSeconds);
+    _fire(b);
+  }
+
   /// 00:00:00 reached locally (possibly offline). [e] comes from the native pending queue.
   void reportExpired(NativeState now, Map<String, dynamic> e) {
     final b = _db.batch()..update(_dev, _state(now));
@@ -178,10 +216,10 @@ class DeviceSync {
     _fire(b);
   }
 
-  /// Owner "Unlock Only (End Session)" on the phone.
-  void reportOwnerUnlockOnly(NativeState before, NativeState after) {
+  /// Owner "End session" on the phone (works offline): the renter keeps [savedSeconds].
+  void reportOwnerUnlockOnly(NativeState before, NativeState after, {int savedSeconds = 0}) {
     final b = _db.batch()..update(_dev, _state(after));
-    _event(b, before, 'DEVICE_UNLOCK', note: 'Unlock Only (on-device)');
+    _event(b, before, 'DEVICE_UNLOCK', note: 'End session (on-device)');
     if (before.sessionId != null) {
       b.update(_db.collection('sessions').doc(before.sessionId), {
         'status': 'ENDED',
@@ -189,6 +227,14 @@ class DeviceSync {
         'updatedAt': FieldValue.serverTimestamp(),
       });
     }
+    _returnSavedTime(b, before, savedSeconds);
+    _fire(b);
+  }
+
+  /// Owner pause on the phone itself: works with no internet (synced later).
+  void reportOwnerPause(NativeState after) {
+    final b = _db.batch()..update(_dev, _state(after));
+    _event(b, after, 'SESSION_PAUSE', note: 'On-device owner pause');
     _fire(b);
   }
 

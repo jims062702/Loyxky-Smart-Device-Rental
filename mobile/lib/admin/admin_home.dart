@@ -150,50 +150,80 @@ class _RentersPage extends StatelessWidget {
                 child: Text('No renters yet. Walk-ins need none; add a renter to track utang.',
                     textAlign: TextAlign.center, style: TextStyle(color: LX.muted)),
               ),
-            for (final r in data.renters)
-              Panel(
-                margin: const EdgeInsets.only(bottom: 10),
-                padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
-                radius: 18,
-                child: Row(children: [
-                  _Avatar(r.name),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text(r.name, style: const TextStyle(fontWeight: FontWeight.w600)),
-                      if ([r.contact, r.idNotes].any((x) => x.isNotEmpty))
-                        Text(
-                          [r.contact, r.idNotes].where((x) => x.isNotEmpty).join(' · '),
-                          style: const TextStyle(color: LX.faint, fontSize: 12.5),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                    ]),
-                  ),
-                  Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                    Text(
-                      formatPeso(r.totalUtang),
-                      style: TextStyle(
-                        fontWeight: FontWeight.w700,
-                        fontFeatures: LX.tabular,
-                        color: r.totalUtang > 0 ? LX.amber : LX.emerald,
-                      ),
-                    ),
-                    if (r.totalUtang > 0)
-                      TextButton(
-                        style: TextButton.styleFrom(
-                          minimumSize: const Size(0, 30),
-                          padding: const EdgeInsets.symmetric(horizontal: 8),
-                          foregroundColor: LX.brand,
-                        ),
-                        onPressed: () => _payUtang(context, r.name, r.totalUtang, (amt) => AdminActions.payUtang(r, amt)),
-                        child: const Text('Record payment'),
-                      ),
-                  ]),
-                ]),
-              ),
+            for (final r in data.renters) _renterCard(context, r),
           ],
         ),
       );
+
+  Widget _renterCard(BuildContext context, Renter r) {
+    final phone = data.phoneOf(r.id);
+    final now = DateTime.now();
+    final left = phone == null ? 0 : (phone.needsAttention(now) ? 0 : phone.liveRemaining(now));
+    final small = TextButton.styleFrom(
+      minimumSize: const Size(0, 32),
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      foregroundColor: LX.brand,
+    );
+    return Panel(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.fromLTRB(14, 12, 12, 8),
+      radius: 18,
+      child: Column(children: [
+        Row(children: [
+          _Avatar(r.name),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(r.name, style: const TextStyle(fontWeight: FontWeight.w600)),
+              if ([r.contact, r.idNotes].any((x) => x.isNotEmpty))
+                Text(
+                  [r.contact, r.idNotes].where((x) => x.isNotEmpty).join(' · '),
+                  style: const TextStyle(color: LX.faint, fontSize: 12.5),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              // Where their time is: on a phone now, or saved for next time.
+              if (phone != null)
+                Text('On ${phone.label} · ${formatClock(left)} left',
+                    style: const TextStyle(color: LX.brand, fontSize: 12.5, fontFeatures: LX.tabular))
+              else if (r.savedSeconds > 0)
+                Text('${formatClock(r.savedSeconds)} saved',
+                    style: const TextStyle(color: LX.brand, fontSize: 12.5, fontFeatures: LX.tabular)),
+            ]),
+          ),
+          Text(
+            formatPeso(r.totalUtang),
+            style: TextStyle(
+              fontWeight: FontWeight.w700,
+              fontFeatures: LX.tabular,
+              color: r.totalUtang > 0 ? LX.amber : LX.emerald,
+            ),
+          ),
+        ]),
+        const SizedBox(height: 4),
+        Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+          if (r.totalUtang > 0)
+            TextButton(
+              style: small,
+              onPressed: () => _payUtang(context, r.name, r.totalUtang, (amt) => AdminActions.payUtang(r, amt)),
+              child: const Text('Record payment'),
+            ),
+          if (phone == null && data.devices.any((d) => d.status == 'AVAILABLE'))
+            TextButton.icon(
+              style: small,
+              onPressed: () => showStartSession(context, data, renter: r),
+              icon: const Icon(Icons.play_arrow_rounded, size: 18),
+              label: const Text('Start'),
+            ),
+          TextButton.icon(
+            style: small,
+            onPressed: () => showAddTime(context, data, r),
+            icon: const Icon(Icons.more_time_rounded, size: 18),
+            label: const Text('Add time'),
+          ),
+        ]),
+      ]),
+    );
+  }
 
   Future<void> _addRenter(BuildContext context) async {
     final name = TextEditingController(), contact = TextEditingController(), notes = TextEditingController();

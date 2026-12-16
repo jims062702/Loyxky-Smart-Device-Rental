@@ -95,19 +95,32 @@ class DeviceDoc {
 }
 
 class Renter {
-  Renter({required this.id, required this.name, required this.contact, required this.idNotes, required this.totalUtang});
+  Renter({
+    required this.id,
+    required this.name,
+    required this.contact,
+    required this.idNotes,
+    required this.totalUtang,
+    this.savedSeconds = 0,
+  });
 
   final String id, name, contact, idNotes;
   final double totalUtang;
 
+  /// Paid time the renter has not used yet. Starting a session moves all of it onto the phone;
+  /// ending a session moves what is left back (the phone does that, it runs the clock).
+  final int savedSeconds;
+
   factory Renter.fromSnap(DocumentSnapshot<Map<String, dynamic>> s) {
     final d = s.data() ?? const {};
+    final saved = (d['saved_seconds'] as num?)?.toInt() ?? 0;
     return Renter(
       id: s.id,
       name: d['name'] as String? ?? '',
       contact: d['contact'] as String? ?? '',
       idNotes: d['idNotes'] as String? ?? '',
       totalUtang: (d['total_utang'] as num?)?.toDouble() ?? 0,
+      savedSeconds: saved < 0 ? 0 : saved,
     );
   }
 }

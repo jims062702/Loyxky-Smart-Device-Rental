@@ -90,7 +90,9 @@ export default function Analytics() {
         continue; // test sessions are excluded from revenue, utang and usage
       }
       const row = byDay.get(e.dayKey);
-      const charge = e.type === 'SESSION_START' || e.type === 'SESSION_EXTEND';
+      // Time sold: on a phone (start / extend), or added to a renter's saved time (TIME_PURCHASE, no phone).
+      // A start that uses saved time only carries the time bought then, so no second is counted twice.
+      const charge = e.type === 'SESSION_START' || e.type === 'SESSION_EXTEND' || e.type === 'TIME_PURCHASE';
       if (charge) {
         if (e.paid) {
           cash += e.amount;
@@ -100,7 +102,9 @@ export default function Analytics() {
           if (row) row.utang += e.amount;
         }
         seconds += e.seconds;
-        usage.set(e.deviceLabel || e.deviceId, (usage.get(e.deviceLabel || e.deviceId) ?? 0) + e.seconds / 3600);
+        if (e.deviceId) {
+          usage.set(e.deviceLabel || e.deviceId, (usage.get(e.deviceLabel || e.deviceId) ?? 0) + e.seconds / 3600);
+        }
       }
       if (e.type === 'SESSION_START') sessions++;
       if (e.type === 'UTANG_PAYMENT') {
@@ -147,7 +151,7 @@ export default function Analytics() {
           { label: 'Cash collected', value: dash(formatPeso(stats.cash)), sub: `${formatPeso(stats.paidBack)} of it was utang paid back` },
           { label: 'New utang', value: dash(formatPeso(stats.newUtang)), sub: `Last ${range} days` },
           { label: 'Utang still owed', value: formatPeso(outstanding), sub: `${owing.length} ${owing.length === 1 ? 'renter' : 'renters'}, all time` },
-          { label: 'Hours rented', value: dash(stats.hours.toFixed(1)), sub: `${stats.sessions} ${stats.sessions === 1 ? 'session' : 'sessions'}` },
+          { label: 'Hours sold', value: dash(stats.hours.toFixed(1)), sub: `${stats.sessions} ${stats.sessions === 1 ? 'session' : 'sessions'}` },
         ]}
       />
 

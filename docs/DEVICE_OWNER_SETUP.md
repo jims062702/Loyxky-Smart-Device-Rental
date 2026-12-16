@@ -101,14 +101,29 @@ while the unit is rented, and reaches the phone the next time it is online.
      **"Bayad, bayad, bayad, bayad!"** at max volume.
 4. Try the volume-down button, Home and Recents: nothing should get past the lock screen.
 5. Pause from the admin: the phone shows **Session paused** with the time left frozen. Resume continues from there.
-6. Unlock on the phone with one of its owner PINs, or from the admin with **End session**.
+   Then turn on airplane mode and do the same on the phone: **Owner** → PIN → **Pause**, then **Resume**. It works
+   offline and syncs when the phone is back online.
+6. Start a session for a renter, then **End session** (admin, or Owner → PIN on the phone) with time left. The
+   renter's **Saved time** in Renters goes up by that time once the phone has synced.
 7. Also try: swipe the notification away (it comes back), reboot during a session (the timer continues), and turn on
    airplane mode (the timer and lock still work).
 
+## Saved time (renters)
+Each renter has **Saved time**: paid time they have not used yet.
+
+- **Start session** shows the renter's saved time. All of it goes onto the phone, and you can add more (paid or
+  utang). A renter with no saved time must buy time to start.
+- **End session** gives the time that was left back to the renter (on the web you can untick *Save … time left*).
+  The phone counts it, so it is exact, also when the owner ends the session on the phone with no internet.
+- **Renters → Add time** adds time any time: saved for their next rental, or, if they are using a phone right now,
+  straight onto that phone.
+
+Rental phones need app **1.2.0** or newer to give time back: install the new APK on every rental phone.
+
 ## Walk-in sessions (no renter)
 **Start session** in the admin defaults to **Walk-in (no renter)**: pick the phone and the time, and the renter pays
-upfront. A walk-in can't run up utang, so *Add time* for a walk-in is always paid. Pick a renter from the list
-instead when you want the time recorded as utang.
+upfront. A walk-in can't run up utang or keep unused time, so *Add time* for a walk-in is always paid and time left
+at *End session* is not kept. Pick a renter from the list instead when you want utang or saved time.
 
 ## Owner mode (use the phone yourself)
 Because the phone is locked whenever no session runs, the owner uses **Owner mode** to use it:

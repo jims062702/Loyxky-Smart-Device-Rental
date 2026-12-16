@@ -23,7 +23,7 @@ devices/{deviceId}              one rental phone (meta + live state)
   └─ commands/{cmdId}           admin → this phone only
 deviceSecrets/{deviceId}        this phone's owner PINs (plain)    admin read, phone add-only
 deviceLogins/{deviceId}         this phone's sign-in (for the QR)  admin only
-renters/{renterId}              renter profile + total_utang
+renters/{renterId}              renter profile + total_utang + saved_seconds
 sessions/{sessionId}            billing record per rental
 events/{eventId}                append-only ledger (analytics)
 ```
@@ -107,6 +107,7 @@ hash, so it works offline. Until it exists, phones accept the master PIN instead
 | `issuedAt`, `issuedBy` | | |
 | `seconds` / `addSeconds` | number | START / EXTEND |
 | `sessionId`, `renterId`, `renterName`, `isTestSession` | | START |
+| `saveTime` | bool | UNLOCK_END: give the time left back to the renter's saved time (missing = `true`) |
 | `processed` | bool | Created `false`. The phone sets it to `true` (the **only** fields it may touch: `processed`, `processedAt`, `result`). |
 
 A phone listens to **its own** sub-collection only, so a command can never reach another phone. Offline
@@ -159,10 +160,20 @@ and that lock would stop the renter from using the phone.
 |---|---|---|
 | `name`, `contact`, `idNotes` | string | |
 | `total_utang` | number | Running unpaid balance (₱) |
+| `saved_seconds` | number | Paid time not used yet. Missing on renters made before it existed (= 0) |
 | `createdAt`, `updatedAt` | timestamp | |
 
 A phone can read **its current renter only**. When the owner extends on the phone as *Unpaid*, the phone may
 **only increase** `total_utang`.
+
+**Saved time ("time follows the renter").** Buying time for a renter who is not on a phone adds it to
+`saved_seconds` (`TIME_PURCHASE`). *Start session* moves **all** of it onto the phone (`START.seconds` = saved +
+bought now; the admin decrements `saved_seconds`), and charges only the time bought now. When the session ends
+(*End session* by the admin or by the owner on the phone, even offline), **the phone** adds the time that was left
+back to `saved_seconds` (`TIME_SAVED`), because it runs the clock. The rules let a phone only **raise**
+`saved_seconds` of its current renter, and never by more than the `remainingSeconds` it last reported. That
+write shares a batch with the state write that ends the session, so `get()` still sees the renter on the phone.
+Walk-ins and test sessions have no saved time.
 
 ## `sessions/{sessionId}`
 | Field | Type | Notes |
@@ -171,13 +182,15 @@ A phone can read **its current renter only**. When the owner extends on the phon
 | `isTestSession` | bool | |
 | `status` | `ACTIVE` \| `ENDED` | |
 | `startedAt`, `endedAt`, `lockedAt` | timestamp | |
-| `purchasedSeconds` | number | |
+| `purchasedSeconds` | number | Time bought for this session (start + extends) |
+| `savedSecondsUsed` | number | Saved time it started with |
+| `savedSecondsReturned` | number | Time left at the end, given back to the renter (set by the phone) |
 | `amountTotal`, `amountPaid`, `amountUnpaid` | number | ₱ |
 
 ## `events/{eventId}`: append-only ledger
 | Field | Type | Notes |
 |---|---|---|
-| `type` | `SESSION_START` `SESSION_PAUSE` `SESSION_RESUME` `SESSION_EXTEND` `DEVICE_LOCK` `DEVICE_UNLOCK` `UTANG_PAYMENT` `TEST_MODE_RUN` | The **only** events ever written |
+| `type` | `SESSION_START` `SESSION_PAUSE` `SESSION_RESUME` `SESSION_EXTEND` `DEVICE_LOCK` `DEVICE_UNLOCK` `UTANG_PAYMENT` `TEST_MODE_RUN` `TIME_PURCHASE` `TIME_SAVED` | The **only** events ever written |
 | `at` | server timestamp | |
 | `dayKey` | `YYYY-MM-DD` (local) | Cheap per-day analytics |
 | `actor` | `admin` \| `device` | Phones may only create `actor == 'device'` events for themselves |
@@ -192,10 +205,12 @@ No one can update or delete events.
 
 | Event | Written by | When |
 |---|---|---|
-| `SESSION_START` | admin | Start session (Paid/Unpaid) |
+| `SESSION_START` | admin | Start session (Paid/Unpaid). `seconds` = time **bought** now; saved time it used is in `note` |
+| `TIME_PURCHASE` | admin | Time added to a renter's saved time (no phone). Counted as sold time in analytics |
+| `TIME_SAVED` | phone | A session ended with time left: moved back to the renter's saved time (₱0) |
 | `TEST_MODE_RUN` | admin | "Test Unit - 1 Min" (₱0) |
 | `SESSION_PAUSE` / `SESSION_RESUME` | admin, or phone (owner on device) | |
 | `SESSION_EXTEND` | admin, or phone (owner on device) | Extend, or Extend & Continue |
 | `DEVICE_LOCK` | phone (auto, at 0:00) or admin (remote lock) | |
-| `DEVICE_UNLOCK` | admin, or phone (owner on device) | Unlock Only (End Session) |
+| `DEVICE_UNLOCK` | admin, or phone (owner on device) | End session |
 | `UTANG_PAYMENT` | admin | Pay Utang |

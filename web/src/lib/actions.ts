@@ -22,7 +22,8 @@ import {
 } from 'firebase/firestore';
 import type { User } from 'firebase/auth';
 import { auth, checkDeviceCredentials, db, provisionDeviceAccount } from './firebase';
-import { dayKey, priceFor, RATE_PER_HOUR, TEST_SESSION_SECONDS } from './pricing';
+import { dayKey, formatDuration, priceFor, RATE_PER_HOUR, TEST_SESSION_SECONDS } from './pricing';
+import { needsAttention } from './live';
 import { hashPin, randomSalt } from './pin';
 import { MAX_UNLOCK_PINS, type CommandType, type Device, type EventType, type Renter } from './types';
 
@@ -100,17 +101,33 @@ function addEvent(b: WriteBatch, e: EventInput) {
 
 // ---------------------------------------------------------------- sessions
 
-/** Walk-in renters have no renter record: they pay upfront (no utang). */
+/** Walk-in renters have no renter record: they pay upfront (no utang) and have no saved time. */
 export const WALK_IN_NAME = 'Walk-in';
 
+/** A renter's saved time in seconds (paid time not on any phone right now). */
+export const savedSecondsOf = (r: Renter | null | undefined) => Math.max(0, Math.floor(r?.saved_seconds ?? 0));
+
+/** The phone this renter is using right now (not a test), if any. Their time is on that phone. */
+export const phoneOfRenter = (devices: Device[], renterId: string) =>
+  devices.find((d) => d.renterId === renterId && d.status !== 'AVAILABLE' && !d.isTestSession) ?? null;
+
+/**
+ * Starts a rental. A renter's whole saved time goes onto the phone, plus [addSeconds] bought now
+ * (paid, or added to their utang). Only the time bought now is charged. Walk-ins must buy time.
+ */
 export async function startSession(
   device: Device,
   renter: Renter | null,
-  seconds: number,
+  addSeconds: number,
   paid: boolean,
 ): Promise<CommitResult> {
-  const amount = priceFor(seconds);
-  if (!renter) paid = true; // utang needs a renter to charge
+  const saved = savedSecondsOf(renter);
+  const seconds = saved + Math.max(0, addSeconds);
+  if (seconds <= 0) {
+    throw new Error(renter ? `${renter.name} has no saved time. Add time to start.` : 'Choose how long to rent.');
+  }
+  const amount = priceFor(addSeconds);
+  if (!renter || amount === 0) paid = true; // utang needs a renter and something to charge
   const renterId = renter?.id ?? null;
   const renterName = renter?.name ?? WALK_IN_NAME;
   const b = writeBatch(db);
@@ -125,7 +142,8 @@ export async function startSession(
     status: 'ACTIVE',
     startedAt: serverTimestamp(),
     endedAt: null,
-    purchasedSeconds: seconds,
+    purchasedSeconds: addSeconds,
+    savedSecondsUsed: saved,
     amountTotal: amount,
     amountPaid: paid ? amount : 0,
     amountUnpaid: paid ? 0 : amount,
@@ -139,23 +157,60 @@ export async function startSession(
     seconds,
     isTestSession: false,
   });
+  // `seconds` on the event is time SOLD now (analytics counts it once); saved time was sold earlier.
   addEvent(b, {
     type: 'SESSION_START',
     device,
     renterId,
     renterName,
     sessionId: sRef.id,
-    seconds,
+    seconds: addSeconds,
     amount,
     paid,
     isTestSession: false,
+    note: saved > 0 ? `Used ${formatDuration(saved)} saved time` : undefined,
   });
-  if (!paid && amount > 0 && renter) {
+  if (renter && (saved > 0 || (!paid && amount > 0))) {
     b.update(doc(db, 'renters', renter.id), {
-      total_utang: increment(amount),
+      ...(saved > 0 ? { saved_seconds: increment(-saved) } : {}),
+      ...(!paid && amount > 0 ? { total_utang: increment(amount) } : {}),
       updatedAt: serverTimestamp(),
     });
   }
+  return commitSmart(b);
+}
+
+/**
+ * Adds time to a renter, paid or as utang. If they are using a phone right now the time goes
+ * straight onto it (an extend; from "time's up" it also unlocks). Otherwise it is saved for next time.
+ */
+export async function addRenterTime(
+  renter: Renter,
+  seconds: number,
+  paid: boolean,
+  phone: Device | null,
+): Promise<CommitResult> {
+  if (seconds < 60) throw new Error('Add at least 1 minute.');
+  if (phone) return extendSession(phone, seconds, paid, needsAttention(phone, Date.now()));
+  const amount = priceFor(seconds);
+  const b = writeBatch(db);
+  b.update(doc(db, 'renters', renter.id), {
+    saved_seconds: increment(seconds),
+    ...(!paid && amount > 0 ? { total_utang: increment(amount) } : {}),
+    updatedAt: serverTimestamp(),
+  });
+  addEvent(b, {
+    type: 'TIME_PURCHASE',
+    device: null,
+    renterId: renter.id,
+    renterName: renter.name,
+    sessionId: null,
+    seconds,
+    amount,
+    paid: paid || amount === 0,
+    isTestSession: false,
+    note: 'Added to saved time',
+  });
   return commitSmart(b);
 }
 
@@ -263,11 +318,15 @@ export async function remoteLock(device: Device) {
   return commitSmart(b);
 }
 
-/** "Unlock Only (End Session)": no extra time, session ends, phone becomes AVAILABLE. */
-export async function unlockOnly(device: Device) {
+/**
+ * "End session": no extra time, the phone locks until the next rental. With [saveTime] the phone moves the
+ * time left back to the renter's saved time when it applies this (it runs the clock, so its number is exact,
+ * also if it is offline now).
+ */
+export async function unlockOnly(device: Device, saveTime = true) {
   const b = writeBatch(db);
-  addCommand(b, device, 'UNLOCK_END');
-  addEvent(b, { type: 'DEVICE_UNLOCK', device, note: 'Unlock Only (End Session)' });
+  addCommand(b, device, 'UNLOCK_END', { saveTime });
+  addEvent(b, { type: 'DEVICE_UNLOCK', device, note: saveTime ? 'End session' : 'End session (time not saved)' });
   if (device.sessionId) {
     b.update(doc(db, 'sessions', device.sessionId), {
       status: 'ENDED',

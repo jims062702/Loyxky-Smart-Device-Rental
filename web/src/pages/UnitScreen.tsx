@@ -13,16 +13,19 @@ import { useDocument } from '../hooks/useFirestore';
 import { applyCommand, IDLE, loadUnit, REMIND_10_TEXT, REMIND_5_TEXT, saveUnit, tick, type Effect, type UnitState } from '../lib/engine';
 import {
   ackCommand,
+  ackEndSession,
   addUnitPin,
   cacheUnitPins,
   cancelUnitPinSetup,
   clearUnitPins,
   hasPinCache,
   hasUnitPin,
+  leftoverToSave,
   publishState,
   refreshPinCache,
   reportExpired,
   reportOwnerExtend,
+  reportOwnerPause,
   reportOwnerResume,
   reportOwnerUnlockOnly,
   verifyPin,
@@ -111,12 +114,14 @@ export default function UnitScreen({ user }: { user: User }) {
           ackCommand(metaRef.current, c.id, stateRef.current, 'duplicate'); // applied before a crash: just ack
           continue;
         }
-        const { state: next, effects } = applyCommand(stateRef.current, c);
+        const before = stateRef.current;
+        const { state: next, effects } = applyCommand(before, c);
         applied.current = [...applied.current, c.id].slice(-100);
         commit(next);
         handleEffects(effects, next);
         if (c.type !== 'START' && c.type !== 'EXTEND') setBanner(null);
-        ackCommand(metaRef.current, c.id, next);
+        if (c.type === 'UNLOCK_END') ackEndSession(metaRef.current, c.id, before, next, c.saveTime !== false);
+        else ackCommand(metaRef.current, c.id, next);
       }
     });
   }, [user.uid, commit, handleEffects]);
@@ -184,6 +189,12 @@ export default function UnitScreen({ user }: { user: User }) {
       const next = { ...stateRef.current, alarmActive: false };
       commit(next);
       publishState(metaRef.current, next);
+    },
+    pause: () => {
+      const { state: next } = applyCommand(stateRef.current, { type: 'PAUSE' });
+      commit(next);
+      reportOwnerPause(metaRef.current, next);
+      setOwnerOpen(false);
     },
     resume: () => {
       const { state: next } = applyCommand(stateRef.current, { type: 'RESUME' });
@@ -373,6 +384,7 @@ function OwnerPanel({
     extend: (s: number, paid: boolean) => void;
     unlockOnly: () => void;
     silence: () => void;
+    pause: () => void;
     resume: () => void;
   };
 }) {
@@ -465,6 +477,11 @@ function OwnerPanel({
               </div>
             )}
             <div className={`space-y-2 ${hasSession ? 'border-t border-white/[0.06] pt-4' : ''}`}>
+              {state.status === 'ACTIVE' && (
+                <button className="btn-ghost w-full" onClick={actions.pause}>
+                  <Pause size={15} /> Pause (time stops)
+                </button>
+              )}
               {state.status === 'PAUSED' && (
                 <button className="btn-ghost w-full" onClick={actions.resume}>
                   <Play size={15} /> Resume
@@ -472,7 +489,8 @@ function OwnerPanel({
               )}
               {state.status !== 'AVAILABLE' && (
                 <button className="btn-ghost w-full" onClick={actions.unlockOnly}>
-                  <Unlock size={15} /> Unlock and end session
+                  <Unlock size={15} /> End session
+                  {leftoverToSave(state) > 0 && <span className="text-zinc-500">· time left is saved</span>}
                 </button>
               )}
               {state.alarmActive && (

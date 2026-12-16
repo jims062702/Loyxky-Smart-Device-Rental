@@ -205,6 +205,8 @@ class DeviceController extends ChangeNotifier {
         'renterName': c['renterName'],
         'isTestSession': c['isTestSession'],
       }..removeWhere((_, v) => v == null);
+      // Ending a session hands the time left back to the renter: read it fresh from the engine first.
+      final before = type == 'UNLOCK_END' ? await _freshState() : state;
       try {
         state = await NativeRental.applyCommand(cmd);
         _trackTotal();
@@ -215,8 +217,14 @@ class DeviceController extends ChangeNotifier {
       _applied = [..._applied, doc.id];
       if (_applied.length > 100) _applied = _applied.sublist(_applied.length - 100);
       await _prefs?.setStringList('loyxky.appliedCmds', _applied);
-      sync.ack(doc.id, state);
-      _announce(type, c);
+      if (type == 'UNLOCK_END') {
+        final saved = c['saveTime'] == false ? 0 : DeviceSync.leftoverToSave(before);
+        sync.ackEndSession(doc.id, before, state, savedSeconds: saved);
+        _announceEnd(before, saved);
+      } else {
+        sync.ack(doc.id, state);
+        _announce(type, c);
+      }
       // A new rental always starts fully locked down, even if the owner opened app settings earlier.
       if (type == 'START') await refreshProtections();
       if (type != 'START' && type != 'EXTEND') reminder = null;
@@ -236,8 +244,23 @@ class DeviceController extends ChangeNotifier {
         );
       case 'EXTEND':
         LocalNotifs.show(8102, 'Time extended', '+${formatDuration((c['addSeconds'] as num?)?.toInt() ?? 0)}');
-      case 'UNLOCK_END':
-        LocalNotifs.show(8103, 'Session ended', 'Unit is available again. Salamat!');
+    }
+  }
+
+  void _announceEnd(NativeState before, int savedSeconds) => LocalNotifs.show(
+        8103,
+        'Session ended',
+        savedSeconds > 0
+            ? '${formatClock(savedSeconds)} saved for ${before.renterName ?? 'the renter'}. Salamat!'
+            : 'Unit is available again. Salamat!',
+      );
+
+  /// The engine's state right now (the countdown moves between UI updates).
+  Future<NativeState> _freshState() async {
+    try {
+      return await NativeRental.getState();
+    } catch (_) {
+      return state;
     }
   }
 
@@ -313,11 +336,23 @@ class DeviceController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Owner "End session" on the phone: works offline. A renter's time left is saved for their next rental.
   Future<void> ownerUnlockOnly() async {
-    final before = state;
+    final before = await _freshState();
     state = await NativeRental.applyCommand({'type': 'UNLOCK_END'});
-    sync.reportOwnerUnlockOnly(before, state);
+    final saved = DeviceSync.leftoverToSave(before);
+    sync.reportOwnerUnlockOnly(before, state, savedSeconds: saved);
+    _announceEnd(before, saved);
     _watchRenter();
+    notifyListeners();
+  }
+
+  /// Owner pause on the phone: works with no internet, so the owner can stop the clock when the
+  /// admin's Pause cannot reach the phone.
+  Future<void> ownerPause() async {
+    state = await NativeRental.applyCommand({'type': 'PAUSE'});
+    reminder = null;
+    sync.reportOwnerPause(state);
     notifyListeners();
   }
 

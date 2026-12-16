@@ -45,9 +45,10 @@ On Android the app installs as **HULAM KO!**
 ### ⏱️ Rental sessions
 - **₱10 = 1 hour**, billed per minute
 - Start as **Paid** or **Unpaid**, with the renter's previous balance shown
+- **Saved time per renter**: unused time is kept for their next rental
 - **Walk-in** sessions with no renter (paid upfront)
 - Pause, resume, extend, and **Extend & continue** on a locked phone
-- **End session** (no extra time, the phone locks)
+- **End session**: the phone locks, and a renter keeps the time that was left
 - **1-minute test** (₱0, not counted in analytics)
 
 </td>
@@ -67,8 +68,12 @@ On Android the app installs as **HULAM KO!**
 <tr>
 <td valign="top">
 
-### 👥 Renters & utang
+### 👥 Renters, saved time & utang
 - Renter profiles with a running unpaid balance (`total_utang`)
+- **Saved time**: paid time a renter has not used. *Start session* puts all of it on the phone; *End session*
+  gives back what is left, even when the owner ends it offline on the phone
+- **Add time** to a renter any time (paid or utang): saved for later, or straight onto the phone they are using
+- A renter with no saved time must buy time (paid or utang) to start
 - **Pay Utang**, recorded in the ledger
 - Locked and expired phones listed first on the dashboard
 
@@ -80,6 +85,7 @@ On Android the app installs as **HULAM KO!**
 - **One or more owner PINs per phone** (up to 10, e.g. owner + staff)
 - The same PINs unlock the phone **and** sign the unit out
 - A master PIN as backup; every PIN works offline
+- **Pause / Resume / End session on the phone itself** (after the owner PIN), which works with no internet
 - **Owner mode**: use a rental phone yourself for 15 minutes, then it locks again
 - **Test alarm**: 5 seconds at max volume, then it stops by itself
 - A **protection password** that you can change any time: the only way to uninstall HULAM KO! or reset a rental phone
@@ -92,7 +98,7 @@ On Android the app installs as **HULAM KO!**
 
 ### 📊 Analytics
 - Cash collected vs. unpaid utang, per day
-- Hours rented per phone
+- Hours sold (time added to saved time counts once, when bought), and hours per phone
 - Highest utang balances and outstanding totals
 
 </td>

@@ -62,6 +62,14 @@ class AdminData extends ChangeNotifier {
 
   double get outstanding => renters.fold(0, (s, r) => s + r.totalUtang);
 
+  /// The phone this renter is using right now (not a test), if any: their time is on it.
+  DeviceDoc? phoneOf(String renterId) {
+    for (final d in devices) {
+      if (d.renterId == renterId && d.status != 'AVAILABLE' && !d.isTestSession) return d;
+    }
+    return null;
+  }
+
   @override
   void dispose() {
     for (final s in _subs) {

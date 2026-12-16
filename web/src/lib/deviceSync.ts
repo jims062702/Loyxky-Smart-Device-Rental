@@ -81,6 +81,36 @@ export function ackCommand(d: DeviceMeta, cmdId: string, s: UnitState, result = 
   fire(b);
 }
 
+// ---------------------------------------------------------------- renter saved time
+
+/** Time left that goes back to the renter's saved time when a session ends (renters only, never tests). */
+export function leftoverToSave(before: UnitState): number {
+  if (!before.renterId || before.isTestSession || before.status === 'AVAILABLE') return 0;
+  return Math.ceil(Math.max(0, before.remainingMs) / 1000);
+}
+
+/**
+ * Moves [seconds] back to the renter's saved time. Must share a batch with the state write that ends the
+ * session: the rules check it against the time this unit last reported, while the renter is still on it.
+ */
+function returnSavedTime(b: WriteBatch, d: DeviceMeta, before: UnitState, seconds: number) {
+  if (seconds <= 0 || !before.renterId) return;
+  b.update(doc(db, 'renters', before.renterId), { saved_seconds: increment(seconds), updatedAt: serverTimestamp() });
+  addEvent(b, d, before, 'TIME_SAVED', { seconds, note: 'Time left saved for the next rental' });
+  if (before.sessionId) {
+    b.update(doc(db, 'sessions', before.sessionId), { savedSecondsReturned: seconds, updatedAt: serverTimestamp() });
+  }
+}
+
+/** Admin "End session" applied here: ack + new state, and the renter keeps the time that was left. */
+export function ackEndSession(d: DeviceMeta, cmdId: string, before: UnitState, after: UnitState, saveTime: boolean) {
+  const b = writeBatch(db);
+  b.update(doc(db, 'devices', d.id, 'commands', cmdId), { processed: true, processedAt: serverTimestamp(), result: 'applied' });
+  b.update(doc(db, 'devices', d.id), stateFields(after, cmdId));
+  if (saveTime) returnSavedTime(b, d, before, leftoverToSave(before));
+  fire(b);
+}
+
 /** 00:00:00 reached locally (works offline; synced when back online). */
 export function reportExpired(d: DeviceMeta, s: UnitState) {
   const b = writeBatch(db);
@@ -113,14 +143,23 @@ export function reportOwnerExtend(d: DeviceMeta, before: UnitState, after: UnitS
   fire(b);
 }
 
-/** Owner "Unlock Only (End Session)" on the unit. */
+/** Owner "End session" on the unit: the renter keeps the time that was left. */
 export function reportOwnerUnlockOnly(d: DeviceMeta, before: UnitState, after: UnitState) {
   const b = writeBatch(db);
   b.update(doc(db, 'devices', d.id), stateFields(after));
-  addEvent(b, d, before, 'DEVICE_UNLOCK', { note: 'Unlock Only (on-device PIN)' });
+  addEvent(b, d, before, 'DEVICE_UNLOCK', { note: 'End session (on-device PIN)' });
   if (before.sessionId) {
     b.update(doc(db, 'sessions', before.sessionId), { status: 'ENDED', endedAt: serverTimestamp(), updatedAt: serverTimestamp() });
   }
+  returnSavedTime(b, d, before, leftoverToSave(before));
+  fire(b);
+}
+
+/** Owner pause on the unit itself: works with no internet (synced later). */
+export function reportOwnerPause(d: DeviceMeta, after: UnitState) {
+  const b = writeBatch(db);
+  b.update(doc(db, 'devices', d.id), stateFields(after));
+  addEvent(b, d, after, 'SESSION_PAUSE', { note: 'On-device owner pause' });
   fire(b);
 }
 

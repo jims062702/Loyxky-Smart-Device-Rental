@@ -523,7 +523,7 @@ class DurationPicker extends StatelessWidget {
         ),
         const SizedBox(height: 12),
         Row(children: [
-          Text(formatDuration(seconds), style: const TextStyle(color: LX.muted)),
+          Text(seconds == 0 ? 'Nothing added' : formatDuration(seconds), style: const TextStyle(color: LX.muted)),
           const Spacer(),
           Text(
             free ? '₱0.00 · test' : formatPeso(priceFor(seconds)),

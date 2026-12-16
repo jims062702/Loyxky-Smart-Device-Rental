@@ -24,7 +24,11 @@ export type EventType =
   | 'DEVICE_LOCK'
   | 'DEVICE_UNLOCK'
   | 'UTANG_PAYMENT'
-  | 'TEST_MODE_RUN';
+  | 'TEST_MODE_RUN'
+  /** Admin added paid (or utang) time to a renter's saved time, not on any phone yet. */
+  | 'TIME_PURCHASE'
+  /** A session ended with time left: the phone moved it back to the renter's saved time. */
+  | 'TIME_SAVED';
 
 export interface Device {
   id: string;
@@ -88,6 +92,11 @@ export interface Renter {
   contact: string;
   idNotes: string;
   total_utang: number;
+  /**
+   * Paid time the renter has not used yet, in seconds. Starting a session moves all of it onto the phone;
+   * ending a session moves what is left back here. Missing on renters made before this existed (= 0).
+   */
+  saved_seconds?: number;
   createdAt?: Timestamp | null;
   updatedAt?: Timestamp | null;
 }
@@ -105,6 +114,8 @@ export interface Command {
   seconds?: number;
   addSeconds?: number;
   isTestSession?: boolean;
+  /** UNLOCK_END: move the time left back to the renter's saved time (default true). */
+  saveTime?: boolean;
 }
 
 export interface RentalEvent {
@@ -135,7 +146,11 @@ export interface Session {
   status: 'ACTIVE' | 'ENDED';
   startedAt: Timestamp | null;
   endedAt: Timestamp | null;
+  /** Time bought for this session (start + extends). Saved time it used is in savedSecondsUsed. */
   purchasedSeconds: number;
+  savedSecondsUsed?: number;
+  /** Time left when it ended, moved back to the renter's saved time by the phone. */
+  savedSecondsReturned?: number;
   amountTotal: number;
   amountPaid: number;
   amountUnpaid: number;

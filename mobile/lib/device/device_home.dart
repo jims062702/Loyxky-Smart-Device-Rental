@@ -11,6 +11,7 @@ import '../core/theme.dart';
 import '../widgets/common.dart';
 import '../widgets/splash.dart';
 import 'device_controller.dart';
+import 'device_sync.dart';
 
 /// Rental phone UI. Whenever no session is running (AVAILABLE / PAUSED / LOCKED) the native
 /// side keeps the phone on this screen (Device Owner: lock task; otherwise overlay + bounce),
@@ -665,7 +666,16 @@ class _OwnerPanelState extends State<_OwnerPanel> {
     final hasSession = s.sessionId != null && s.status != 'AVAILABLE';
     final locked = s.status == 'LOCKED';
     final walkIn = s.renterId == null;
+    final keep = DeviceSync.leftoverToSave(s);
     final tiles = <Widget>[
+      if (s.status == 'ACTIVE')
+        ActionTile(
+          icon: Icons.pause_rounded,
+          label: 'Pause',
+          sub: 'Time stops · works offline',
+          color: LX.amber,
+          onTap: () => _run(c.ownerPause),
+        ),
       if (s.status == 'PAUSED')
         ActionTile(
           icon: Icons.play_arrow_rounded,
@@ -686,7 +696,7 @@ class _OwnerPanelState extends State<_OwnerPanel> {
         ActionTile(
           icon: Icons.stop_circle_outlined,
           label: 'End session',
-          sub: 'No extra time · phone locks',
+          sub: keep > 0 ? 'Saves ${formatClock(keep, compact: true)} for ${s.renterName ?? 'the renter'}' : 'No extra time · phone locks',
           color: LX.red,
           onTap: () => _run(c.ownerUnlockOnly),
         ),
