@@ -16,10 +16,40 @@ class AdminActions {
   static final _db = FirebaseFirestore.instance;
   static String get _uid => FirebaseAuth.instance.currentUser!.uid;
 
-  /// 'synced' when the server acknowledged, 'queued' when offline (auto-sync later).
+  // ------------------------------------------------------------ instant saves
+  // Firestore applies a write to its local cache the moment it is made, so every screen shows the change at
+  // once. We never wait for the server's confirmation: the write goes out in the background (kept and retried
+  // while offline). If the server refuses it later, Firestore undoes it on screen and [onWriteError] says so.
+
+  /// Kept up to date by AdminData from its Firestore listener: false while this phone has no connection.
+  static bool online = true;
+
+  /// Shows a message for a save the server refused after the screen already moved on (set by AdminHome).
+  static void Function(String message)? onWriteError;
+  static String? _label;
+
+  /// Runs [fn] with a name, so an error that comes back later can say which change failed.
+  static Future<T> labeled<T>(String label, Future<T> Function() fn) async {
+    _label = label;
+    try {
+      return await fn();
+    } finally {
+      _label = null;
+    }
+  }
+
+  static void _inBackground(Future<void> write) {
+    final label = _label;
+    write.catchError((Object e) {
+      final why = e is FirebaseException && e.code == 'permission-denied' ? 'the server refused it' : '$e';
+      onWriteError?.call('Not saved: ${label ?? 'a change'} ($why). It was undone.');
+    });
+  }
+
+  /// 'saved' at once (sent in the background), or 'queued' while offline (sent when back online).
   static Future<String> _commit(WriteBatch b) async {
-    final done = b.commit().then((_) => 'synced');
-    return Future.any([done, Future.delayed(const Duration(seconds: 3), () => 'queued')]);
+    _inBackground(b.commit());
+    return online ? 'saved' : 'queued';
   }
 
   static String _command(WriteBatch b, DeviceDoc d, String type, [Map<String, dynamic> payload = const {}]) {
@@ -269,15 +299,33 @@ class AdminActions {
 
   static Future<void> createRenter(String name, String contact, String idNotes) async {
     final ref = _db.collection('renters').doc();
-    await ref.set({
+    _inBackground(ref.set({
       'id': ref.id,
       'name': name.trim(),
       'contact': contact.trim(),
       'idNotes': idNotes.trim(),
       'total_utang': 0,
+      'saved_seconds': 0,
       'createdAt': FieldValue.serverTimestamp(),
       'updatedAt': FieldValue.serverTimestamp(),
-    });
+    }));
+  }
+
+  /// Name, contact and ID notes only: utang and saved time change through their own actions.
+  static Future<String> updateRenter(String id, String name, String contact, String idNotes) async {
+    _inBackground(_db.collection('renters').doc(id).update({
+      'name': name.trim(),
+      'contact': contact.trim(),
+      'idNotes': idNotes.trim(),
+      'updatedAt': FieldValue.serverTimestamp(),
+    }));
+    return online ? 'saved' : 'queued';
+  }
+
+  /// Past rentals stay in the event log (analytics); the renter's utang and saved time go with them.
+  static Future<String> deleteRenter(String id) async {
+    _inBackground(_db.collection('renters').doc(id).delete());
+    return online ? 'saved' : 'queued';
   }
 
   static Future<String> payUtang(Renter r, double amount) {
@@ -350,7 +398,7 @@ class AdminActions {
         'password': password,
         'updatedAt': FieldValue.serverTimestamp(),
       });
-    await b.commit();
+    _inBackground(b.commit()); // the account above needed the server; these documents don't wait
     return LoginQr(mail, password);
   }
 
@@ -374,11 +422,11 @@ class AdminActions {
       await auth.signOut();
       if (uid != d.id) throw StateError('That account belongs to a different phone.');
     });
-    await _db.collection('deviceLogins').doc(d.id).set({
+    _inBackground(_db.collection('deviceLogins').doc(d.id).set({
       'email': email,
       'password': password,
       'updatedAt': FieldValue.serverTimestamp(),
-    });
+    }));
     return LoginQr(email, password);
   }
 

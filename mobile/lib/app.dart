@@ -21,6 +21,7 @@ class LoyxkyApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => MaterialApp(
+        scaffoldMessengerKey: toastKey,
         title: appName,
         debugShowCheckedModeBanner: false,
         theme: LX.theme(),
@@ -138,8 +139,8 @@ class _Message extends StatelessWidget {
             child: Padding(
               padding: const EdgeInsets.all(32),
               child: Column(mainAxisSize: MainAxisSize.min, children: [
-                IconTile(icon, color: LX.amber, size: 56),
-                const SizedBox(height: 18),
+                IconTile(icon, color: LX.amber, size: 52),
+                const SizedBox(height: 20),
                 Text(title, style: Theme.of(context).textTheme.headlineMedium, textAlign: TextAlign.center),
                 const SizedBox(height: 8),
                 Text(body, textAlign: TextAlign.center, style: const TextStyle(color: LX.muted, height: 1.45)),
@@ -212,25 +213,25 @@ class _LoginScreenState extends State<_LoginScreen> {
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 400),
                   child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                    const Center(child: AppLogo(size: 120, glow: true)),
-                    const SizedBox(height: 8),
-                    const Center(child: Wordmark(size: 34, spacing: 1)),
+                    const Center(child: AppLogo(size: 84)),
+                    const SizedBox(height: 20),
+                    const Center(child: Wordmark(size: 28)),
                     const SizedBox(height: 10),
                     const Text(
                       'Phone rental, on time.',
                       textAlign: TextAlign.center,
                       style: TextStyle(color: LX.muted, fontSize: 15),
                     ),
-                    const SizedBox(height: 32),
+                    const SizedBox(height: 36),
                     FilledButton.icon(
-                      style: FilledButton.styleFrom(minimumSize: const Size(0, 56)),
+                      style: FilledButton.styleFrom(minimumSize: const Size(0, 52)),
                       onPressed: _busy ? null : _scan,
-                      icon: const Icon(Icons.qr_code_scanner_rounded, size: 22),
+                      icon: const Icon(Icons.qr_code_scanner_rounded, size: 20),
                       label: Text(_busy ? 'Signing in…' : 'Scan QR to sign in'),
                     ),
                     const SizedBox(height: 10),
                     const Text(
-                      'Rental phones: on the admin, open Devices → Sign-in QR.',
+                      'Rental phones: on the admin, open Devices → Sign‑in QR.',
                       textAlign: TextAlign.center,
                       style: TextStyle(color: LX.faint, fontSize: 12.5),
                     ),
@@ -239,7 +240,7 @@ class _LoginScreenState extends State<_LoginScreen> {
                       Expanded(child: Divider(color: LX.line)),
                       const Padding(
                         padding: EdgeInsets.symmetric(horizontal: 12),
-                        child: Eyebrow('or with email'),
+                        child: Text('or with email', style: TextStyle(color: LX.faint, fontSize: 12.5)),
                       ),
                       Expanded(child: Divider(color: LX.line)),
                     ]),
@@ -251,25 +252,20 @@ class _LoginScreenState extends State<_LoginScreen> {
                             controller: _email,
                             keyboardType: TextInputType.emailAddress,
                             autofillHints: const [AutofillHints.username],
-                            decoration: const InputDecoration(
-                              labelText: 'Email',
-                              prefixIcon: Icon(Icons.alternate_email_rounded, size: 20),
-                            ),
+                            textInputAction: TextInputAction.next,
+                            decoration: const InputDecoration(labelText: 'Email'),
                           ),
                           const SizedBox(height: 12),
                           PasswordField(
                             controller: _password,
                             autofillHints: const [AutofillHints.password],
-                            decoration: const InputDecoration(
-                              labelText: 'Password',
-                              prefixIcon: Icon(Icons.lock_outline_rounded, size: 20),
-                            ),
+                            decoration: const InputDecoration(labelText: 'Password'),
                             onSubmitted: (_) => _signIn(),
                           ),
                           if (_error != null)
                             Padding(
                               padding: const EdgeInsets.only(top: 12),
-                              child: Text(_error!, style: const TextStyle(color: LX.red, fontSize: 13)),
+                              child: Notice(_error!, icon: Icons.error_outline_rounded, color: LX.red),
                             ),
                           const SizedBox(height: 16),
                           OutlinedButton(onPressed: _busy ? null : () => _signIn(), child: const Text('Sign in')),

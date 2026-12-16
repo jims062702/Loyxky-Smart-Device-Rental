@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 
 import '../core/local_notifs.dart';
 import '../core/models.dart';
+import 'admin_actions.dart';
 
 /// One listener per collection for the whole admin UI (Spark-plan friendly).
 /// Also raises a local notification on the OWNER's phone when a unit locks.
@@ -19,6 +20,9 @@ class AdminData extends ChangeNotifier {
   String? protectionPassword;
   bool loading = true;
 
+  /// False while this phone has no connection (shown in the header; saves are queued meanwhile).
+  bool online = true;
+
   void start() {
     _subs.add(_db.collection('devices').orderBy('label').snapshots().listen((q) {
       devices = q.docs.map(DeviceDoc.fromSnap).toList();
@@ -30,7 +34,10 @@ class AdminData extends ChangeNotifier {
       renters = q.docs.map(Renter.fromSnap).toList();
       notifyListeners();
     }, onError: (_) {}));
-    _subs.add(_db.collection('settings').doc('global').snapshots().listen((s) {
+    _subs.add(_db.collection('settings').doc('global').snapshots(includeMetadataChanges: true).listen((s) {
+      // From cache = no connection right now: saves are queued and sent when back online.
+      online = !s.metadata.isFromCache;
+      AdminActions.online = online;
       masterPin = s.data()?['masterPin'] as String?;
       protectionPassword = s.data()?['protectionPassword'] as String?;
       notifyListeners();
@@ -43,8 +50,8 @@ class AdminData extends ChangeNotifier {
         _alerted.add(d.id);
         LocalNotifs.show(
           9000 + d.id.hashCode % 900,
-          '🔒 ${d.label} is LOCKED',
-          d.lockReason == 'REMOTE' ? 'Remote lock active' : 'Time is up: ${d.renterName ?? ''} • Bayad!',
+          '${d.label} is locked',
+          d.lockReason == 'REMOTE' ? 'Locked by you (remote lock).' : "Time's up · ${d.renterName ?? 'Walk-in'}",
         );
       } else if (d.status != 'LOCKED') {
         _alerted.remove(d.id);

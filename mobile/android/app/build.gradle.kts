@@ -51,6 +51,13 @@ android {
             isMinifyEnabled = false
             isShrinkResources = false
         }
+        // `flutter run` on a phone that already has the release app: the debug build must carry the SAME
+        // signature, or Android refuses it, and it cannot uninstall the old one while LOYXKY is the phone's
+        // device admin / Device Owner. Same key = a normal update that keeps admin, data and the session.
+        // Only on this PC (key.properties is git-ignored). Never hand out app-debug.apk: it is debuggable.
+        getByName("debug") {
+            signingConfigs.findByName("release")?.let { signingConfig = it }
+        }
     }
 }
 

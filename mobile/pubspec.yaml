@@ -1,7 +1,7 @@
 name: loyxky_rental
 description: "HULAM KO! — phone rental: rental-phone lock app + mobile admin."
 publish_to: 'none'
-version: 1.2.0+3
+version: 1.3.0+5
 
 environment:
   sdk: ^3.14.0
@@ -34,4 +34,16 @@ flutter:
   uses-material-design: true
   assets:
     - assets/images/logo.png
-    - assets/sounds/bayad-bisaya.mp3
+    - assets/sounds/rentsound.mp3
+  # Inter, the same typeface as the web admin (SIL Open Font License: assets/fonts/Inter-OFL.txt).
+  fonts:
+    - family: Inter
+      fonts:
+        - asset: assets/fonts/Inter-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/Inter-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/Inter-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/Inter-Bold.ttf
+          weight: 700

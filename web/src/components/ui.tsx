@@ -1,8 +1,8 @@
-import { Component, createContext, useCallback, useContext, useId, useState, type ErrorInfo, type InputHTMLAttributes, type ReactNode } from 'react';
+import { Component, createContext, useCallback, useContext, useEffect, useId, useState, type ErrorInfo, type InputHTMLAttributes, type ReactNode } from 'react';
 import { AnimatePresence, motion, PresenceContext } from 'framer-motion';
 import { CheckCircle2, CloudOff, Eye, EyeOff, Info, RotateCw, TriangleAlert, X } from 'lucide-react';
 import { DURATION_PRESETS, formatDuration, formatPeso, priceFor } from '../lib/pricing';
-import type { CommitResult } from '../lib/actions';
+import { setWriteErrorListener, withWriteLabel, type CommitResult } from '../lib/actions';
 
 // ---------------------------------------------------------------- toasts
 
@@ -27,8 +27,17 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const push = useCallback((kind: ToastKind, text: string) => {
     const id = Date.now() + Math.random();
     setToasts((t) => [...t, { id, kind, text }]);
-    window.setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 4200);
+    window.setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), kind === 'error' ? 7000 : 4200);
   }, []);
+  // Saves don't wait for the server (see lib/actions.ts). If the server refuses one later, Firestore undoes the
+  // change on screen and we say so here.
+  useEffect(() => {
+    setWriteErrorListener((label, e) => {
+      console.error('[LOYXKY] write refused', label, e);
+      const why = (e as { code?: string }).code === 'permission-denied' ? 'the server refused it' : e.message;
+      push('error', `Not saved: ${label ?? 'a change'} (${why}). It was undone.`);
+    });
+  }, [push]);
   return (
     <ToastCtx.Provider value={push}>
       {children}
@@ -60,11 +69,11 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
 export function useToast() {
   const push = useContext(ToastCtx);
-  /** Runs an action and reports synced / queued-offline / error. */
+  /** Runs an action and reports it at once: saved / queued-offline / error. Never waits for the server. */
   const run = useCallback(
     async (label: string, fn: () => Promise<CommitResult | unknown>) => {
       try {
-        const r = await fn();
+        const r = await withWriteLabel(label, fn);
         if (r === 'queued') push('queued', `${label}. Saved offline; it syncs when you're back online.`);
         else push('success', label);
         return true;

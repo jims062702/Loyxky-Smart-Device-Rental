@@ -23,14 +23,15 @@ import java.util.Locale
  *  - Forces STREAM_ALARM to its maximum and re-asserts it on every tick and on every
  *    volume change (ContentObserver), so pressing volume-down does nothing.
  *  - MainActivity additionally swallows VOLUME_DOWN / MUTE while the alarm is active.
- *  - Loops the bundled assets/sounds/bayad-bisaya.mp3; falls back to Android TTS
+ *  - Loops the bundled assets/sounds/rentsound.mp3; falls back to Android TTS
  *    ("Bayad, bayad, bayad, bayad!") if the file is missing or cannot play.
  * Runs natively so it keeps sounding even if the Flutter UI is not on screen.
  */
 object AlarmController {
     private const val TAG = "LoyxkyAlarm"
     const val TEXT = "Bayad, bayad, bayad, bayad!"
-    private const val FLUTTER_ASSET = "assets/sounds/bayad-bisaya.mp3"
+    private const val SOUND_FILE = "rentsound.mp3"
+    private const val FLUTTER_ASSET = "assets/sounds/$SOUND_FILE"
 
     private val main = Handler(Looper.getMainLooper())
     private var player: MediaPlayer? = null
@@ -182,7 +183,8 @@ object AlarmController {
             } catch (e: Exception) {
                 // Asset stored compressed: copy it out once and play from a file. Kept in app storage, not the
                 // cache, which Android may empty at any time (re-copied here if it is ever missing).
-                val f = File(ctx.noBackupFilesDir, "bayad-bisaya.mp3")
+                // The file name follows the asset, so a phone upgraded from the old sound never replays it.
+                val f = File(ctx.noBackupFilesDir, SOUND_FILE)
                 if (!f.exists()) ctx.assets.open(key).use { input -> f.outputStream().use { input.copyTo(it) } }
                 mp.setDataSource(f.absolutePath)
             }

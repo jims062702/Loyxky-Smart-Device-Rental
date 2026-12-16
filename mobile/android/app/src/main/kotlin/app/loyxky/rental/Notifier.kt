@@ -88,9 +88,9 @@ object Notifier {
         val rem = s.remainingMs(SystemClock.elapsedRealtime())
         return when (s.status) {
             RentalState.ACTIVE ->
-                if (s.isTest) "TEST MODE: ${clock(rem, true)} left" to "1-minute owner test • auto-lock + alarm at 00:00"
+                if (s.isTest) "TEST MODE: ${clock(rem, true)} left" to "1-minute owner test • locks with the alarm when it ends"
                 else "${clock(rem, false)} left" + (if (s.utang > 0) " • Utang ${peso(s.utang)}" else "") to
-                    "${s.renterName ?: "Walk-in"} • ₱10 = 1 hour • locks at 00:00"
+                    (s.renterName?.takeIf { it.isNotBlank() } ?: "Walk-in")
             RentalState.PAUSED -> "Paused • ${clock(rem, false)} left" to "Time is frozen. Only the owner can resume it."
             RentalState.LOCKED -> "Locked — Bayad, bayad!" to
                 (if (s.lockReason == "REMOTE") "Locked by the owner." else "Time is up.") + " Pay the owner to continue."

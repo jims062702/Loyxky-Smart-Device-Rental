@@ -88,13 +88,13 @@ class _TopBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Row(
         children: [
-          const AppLogo(size: 40),
-          const SizedBox(width: 12),
+          const AppLogo(size: 32),
+          const SizedBox(width: 10),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Wordmark(size: 18),
+                const Wordmark(size: 15),
                 const SizedBox(height: 4),
                 Text(
                   c.label.isEmpty ? 'Rental phone' : c.label,
@@ -117,45 +117,47 @@ class _AvailableHero extends StatelessWidget {
   Widget build(BuildContext context) => Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const AppLogo(size: 136, glow: true),
-          const SizedBox(height: 18),
+          const AppLogo(size: 96),
+          const SizedBox(height: 24),
           ownerMode
               ? const Pill('Owner mode · unlocked', icon: Icons.lock_open_rounded, color: LX.brand)
-              : const Pill('Locked · no session yet', icon: Icons.lock_rounded, color: LX.muted),
-          const SizedBox(height: 18),
-          Text('Ready to rent', style: Theme.of(context).textTheme.headlineLarge?.copyWith(fontSize: 34)),
+              : const Pill('Locked until your time starts', icon: Icons.lock_outline_rounded, color: LX.muted),
+          const SizedBox(height: 16),
+          Text('Ready to rent', style: Theme.of(context).textTheme.headlineLarge),
           const SizedBox(height: 10),
           const Padding(
             padding: EdgeInsets.symmetric(horizontal: 12),
             child: Text(
-              'This phone stays locked until the owner starts your rental time.',
+              'Pay the owner and they start your time. The phone unlocks right away.',
               textAlign: TextAlign.center,
-              style: TextStyle(color: LX.muted, fontSize: 15, height: 1.45),
+              style: TextStyle(color: LX.muted, fontSize: 15, height: 1.5),
             ),
           ),
           const SizedBox(height: 28),
           Panel(
-            padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 8),
-            child: Row(children: [
-              _fact('₱10', 'per hour'),
-              _divider(),
-              _fact('1 min', 'billing step'),
-              _divider(),
-              _fact('00:00', 'auto-lock'),
-            ]),
+            padding: EdgeInsets.zero,
+            child: IntrinsicHeight(
+              child: Row(children: [
+                _fact('₱${ratePerHour.toStringAsFixed(0)}', 'per hour'),
+                VerticalDivider(width: 1, thickness: 1, color: LX.line),
+                _fact('1 min', 'billing step'),
+              ]),
+            ),
           ),
         ],
       );
 
   static Widget _fact(String big, String small) => Expanded(
-        child: Column(children: [
-          Text(big, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w700, fontFeatures: LX.tabular)),
-          const SizedBox(height: 2),
-          Text(small, style: const TextStyle(color: LX.faint, fontSize: 11.5)),
-        ]),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 14),
+          child: Column(children: [
+            Text(big,
+                style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w600, letterSpacing: -0.4, fontFeatures: LX.tabular)),
+            const SizedBox(height: 2),
+            Text(small, style: const TextStyle(color: LX.faint, fontSize: 12)),
+          ]),
+        ),
       );
-
-  static Widget _divider() => Container(width: 1, height: 30, color: LX.line);
 }
 
 class _ActiveHero extends StatelessWidget {
@@ -181,20 +183,21 @@ class _ActiveHero extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 36),
             child: Column(mainAxisSize: MainAxisSize.min, children: [
               Eyebrow(s.isTestSession ? 'Test mode' : 'Time left', color: s.isTestSession ? LX.amber : LX.faint),
-              const SizedBox(height: 6),
+              const SizedBox(height: 8),
               FittedBox(
                 child: Text(
                   formatClock(secs, compact: s.isTestSession),
                   style: TextStyle(
                     fontSize: 54,
-                    fontWeight: FontWeight.w300,
-                    letterSpacing: -1,
+                    fontWeight: FontWeight.w400,
+                    letterSpacing: -2.2,
+                    height: 1,
                     fontFeatures: LX.tabular,
                     color: urgent ? LX.red : LX.text,
                   ),
                 ),
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 10),
               Text(
                 s.renterName ?? 'Walk-in',
                 style: const TextStyle(color: LX.muted, fontWeight: FontWeight.w500),
@@ -205,13 +208,13 @@ class _ActiveHero extends StatelessWidget {
         ),
         const SizedBox(height: 18),
         if (!s.isTestSession && s.utang > 0) ...[
-          Pill('Utang ${formatPeso(s.utang)}', color: LX.amber, icon: Icons.receipt_long_rounded),
+          Pill('Utang ${formatPeso(s.utang)}', color: LX.amber, icon: Icons.receipt_long_outlined),
           const SizedBox(height: 14),
         ],
         const Padding(
           padding: EdgeInsets.symmetric(horizontal: 16),
           child: Text(
-            'Press Home to use the phone. It locks by itself at 00:00:00, even offline.',
+            'Press Home to use the phone. It locks by itself when the time runs out, even offline.',
             textAlign: TextAlign.center,
             style: TextStyle(color: LX.faint, fontSize: 13, height: 1.45),
           ),
@@ -233,7 +236,7 @@ class _ReminderBanner extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(14, 12, 6, 12),
       child: Row(
         children: [
-          IconTile(c.reminderUrgent ? Icons.warning_amber_rounded : Icons.alarm_rounded, color: color, size: 36),
+          Icon(c.reminderUrgent ? Icons.warning_amber_rounded : Icons.alarm_rounded, color: color, size: 22),
           const SizedBox(width: 12),
           Expanded(child: Text(c.reminder!, style: const TextStyle(fontWeight: FontWeight.w600, height: 1.35))),
           IconButton(onPressed: c.dismissReminder, icon: const Icon(Icons.close_rounded)),
@@ -252,7 +255,7 @@ class _OwnerModeBanner extends StatelessWidget {
         tint: LX.brand,
         padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
         child: Row(children: [
-          const IconTile(Icons.lock_open_rounded, size: 36),
+          const LiveDot(color: LX.brand, live: true, size: 7),
           const SizedBox(width: 12),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -279,12 +282,13 @@ class _OwnerButton extends StatelessWidget {
         child: onDark
             ? FilledButton.icon(
                 onPressed: () => showOwnerPanel(context, c),
-                icon: const Icon(Icons.key_rounded, size: 20),
+                style: FilledButton.styleFrom(minimumSize: const Size(0, 50)),
+                icon: const Icon(Icons.key_rounded, size: 19),
                 label: const Text('Owner unlock'),
               )
             : OutlinedButton.icon(
                 onPressed: () => showOwnerPanel(context, c),
-                icon: const Icon(Icons.key_rounded, size: 18, color: LX.muted),
+                icon: const Icon(Icons.key_outlined, size: 18, color: LX.muted),
                 label: const Text('Owner'),
               ),
       );
@@ -323,7 +327,7 @@ class _LockedScreenState extends State<_LockedScreen> with SingleTickerProviderS
             child: Column(
               children: [
                 Row(children: [
-                  const AppLogo(size: 34),
+                  const AppLogo(size: 30),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(c.label, style: const TextStyle(fontWeight: FontWeight.w600), overflow: TextOverflow.ellipsis),
@@ -340,12 +344,11 @@ class _LockedScreenState extends State<_LockedScreen> with SingleTickerProviderS
                   child: Text(
                     'BAYAD!',
                     style: TextStyle(
-                      fontSize: 84,
-                      fontWeight: FontWeight.w900,
+                      fontSize: 86,
+                      fontWeight: FontWeight.w700,
                       height: 1,
-                      letterSpacing: -2,
+                      letterSpacing: -3.5,
                       color: Colors.white,
-                      shadows: [Shadow(color: LX.red.withValues(alpha: 0.8), blurRadius: 40)],
                     ),
                   ),
                 ),
@@ -353,11 +356,11 @@ class _LockedScreenState extends State<_LockedScreen> with SingleTickerProviderS
                 Text(
                   s.lockReason == 'REMOTE' ? 'Gi-lock sa tag-iya ang unit.' : 'Nahuman na ang imong oras.',
                   textAlign: TextAlign.center,
-                  style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
+                  style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w600, letterSpacing: -0.3),
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  s.isTestSession ? 'TEST MODE: auto-lock works ✓' : 'Pay the owner to keep using this phone.',
+                  s.isTestSession ? 'Test mode: the auto-lock works.' : 'Pay the owner to keep using this phone.',
                   textAlign: TextAlign.center,
                   style: const TextStyle(color: Color(0xFFFECDD3)),
                 ),
@@ -445,17 +448,18 @@ class _PausedScreen extends StatelessWidget {
                           child: Padding(
                             padding: const EdgeInsets.symmetric(horizontal: 34),
                             child: Column(mainAxisSize: MainAxisSize.min, children: [
-                              const Icon(Icons.pause_rounded, color: LX.amber, size: 30),
-                              const SizedBox(height: 4),
-                              const Eyebrow('Time left', color: LX.amber),
+                              const Icon(Icons.pause_rounded, color: LX.amber, size: 26),
                               const SizedBox(height: 6),
+                              const Eyebrow('Time left', color: LX.amber),
+                              const SizedBox(height: 8),
                               FittedBox(
                                 child: Text(
                                   formatClock(s.remainingSeconds, compact: s.isTestSession),
                                   style: const TextStyle(
                                     fontSize: 50,
-                                    fontWeight: FontWeight.w300,
-                                    letterSpacing: -1,
+                                    fontWeight: FontWeight.w400,
+                                    letterSpacing: -2,
+                                    height: 1,
                                     fontFeatures: LX.tabular,
                                   ),
                                 ),
@@ -476,7 +480,7 @@ class _PausedScreen extends StatelessWidget {
                         ),
                         if (s.renterName != null) ...[
                           const SizedBox(height: 14),
-                          Pill(s.renterName!, icon: Icons.person_rounded, color: LX.muted),
+                          Pill(s.renterName!, icon: Icons.person_outline_rounded, color: LX.muted),
                         ],
                       ]),
                     ),
@@ -604,10 +608,8 @@ class _OwnerPanelState extends State<_OwnerPanel> {
           child: SafeArea(
             child: Column(children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(20, 8, 8, 0),
+                padding: const EdgeInsets.fromLTRB(20, 10, 8, 0),
                 child: Row(children: [
-                  const IconTile(Icons.key_rounded, size: 36),
-                  const SizedBox(width: 12),
                   Expanded(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Text(_ok ? 'Owner controls' : 'Owner access', style: Theme.of(context).textTheme.titleLarge),
@@ -667,60 +669,58 @@ class _OwnerPanelState extends State<_OwnerPanel> {
     final locked = s.status == 'LOCKED';
     final walkIn = s.renterId == null;
     final keep = DeviceSync.leftoverToSave(s);
-    final tiles = <Widget>[
+    final controls = <Widget>[
       if (s.status == 'ACTIVE')
-        ActionTile(
+        ActionRow(
           icon: Icons.pause_rounded,
-          label: 'Pause',
-          sub: 'Time stops · works offline',
-          color: LX.amber,
-          onTap: () => _run(c.ownerPause),
+          title: 'Pause',
+          subtitle: 'Time stops · works offline',
+          onTap: _busy ? null : () => _run(c.ownerPause),
         ),
       if (s.status == 'PAUSED')
-        ActionTile(
+        ActionRow(
           icon: Icons.play_arrow_rounded,
-          label: 'Resume',
-          sub: 'Time starts running again',
-          color: LX.emerald,
-          onTap: () => _run(c.ownerResume),
+          title: 'Resume',
+          subtitle: 'Time starts running again',
+          onTap: _busy ? null : () => _run(c.ownerResume),
         ),
       if (s.alarmActive)
-        ActionTile(
-          icon: Icons.notifications_off_rounded,
-          label: 'Silence alarm',
-          sub: 'Stays locked',
-          color: LX.amber,
-          onTap: () => _run(c.ownerSilence, close: false),
-        ),
-      if (s.status != 'AVAILABLE')
-        ActionTile(
-          icon: Icons.stop_circle_outlined,
-          label: 'End session',
-          sub: keep > 0 ? 'Saves ${formatClock(keep, compact: true)} for ${s.renterName ?? 'the renter'}' : 'No extra time · phone locks',
-          color: LX.red,
-          onTap: () => _run(c.ownerUnlockOnly),
+        ActionRow(
+          icon: Icons.notifications_off_outlined,
+          title: 'Silence alarm',
+          subtitle: 'The phone stays locked',
+          onTap: _busy ? null : () => _run(c.ownerSilence, close: false),
         ),
       if (s.status != 'ACTIVE')
         s.inOwnerMode
-            ? ActionTile(
-                icon: Icons.lock_rounded,
-                label: 'Lock now',
-                sub: 'Owner mode ends in ${formatClock(s.maintenanceMs ~/ 1000, compact: true)}',
-                onTap: () => _run(c.endOwnerMode, close: false),
+            ? ActionRow(
+                icon: Icons.lock_outline_rounded,
+                title: 'Lock now',
+                subtitle: 'Owner mode ends in ${formatClock(s.maintenanceMs ~/ 1000, compact: true)}',
+                onTap: _busy ? null : () => _run(c.endOwnerMode, close: false),
               )
-            : ActionTile(
+            : ActionRow(
                 icon: Icons.lock_open_rounded,
-                label: 'Owner mode',
-                sub: 'Use the phone for 15 min, then it locks',
-                onTap: () => _run(() => c.startOwnerMode(minutes: 15)),
+                title: 'Owner mode',
+                subtitle: 'Use the phone for 15 minutes, then it locks',
+                onTap: _busy ? null : () => _run(() => c.startOwnerMode(minutes: 15)),
               ),
-      ActionTile(
-        icon: _testLeft > 0 ? Icons.stop_rounded : Icons.volume_up_rounded,
-        label: _testLeft > 0 ? 'Stop test · ${_testLeft}s' : 'Test alarm',
-        sub: _testLeft > 0 ? 'Ends by itself' : '5 seconds, max volume',
-        color: LX.accent,
-        onTap: s.alarmActive ? null : _testAlarm,
+      ActionRow(
+        icon: _testLeft > 0 ? Icons.stop_rounded : Icons.volume_up_outlined,
+        title: _testLeft > 0 ? 'Stop test · ${_testLeft}s' : 'Test alarm',
+        subtitle: _testLeft > 0 ? 'Ends by itself' : '5 seconds at full volume',
+        enabled: !s.alarmActive,
+        chevron: false,
+        onTap: _testAlarm,
       ),
+      if (s.status != 'AVAILABLE')
+        ActionRow(
+          icon: Icons.stop_circle_outlined,
+          title: 'End session',
+          subtitle: keep > 0 ? 'Saves ${formatClock(keep, compact: true)} for ${s.renterName ?? 'the renter'}' : 'No extra time · the phone locks',
+          destructive: true,
+          onTap: _busy ? null : () => _run(c.ownerUnlockOnly),
+        ),
     ];
 
     return ListView(
@@ -735,7 +735,8 @@ class _OwnerPanelState extends State<_OwnerPanel> {
                 Expanded(
                   child: Text(
                     s.isTestSession ? 'Owner test' : (s.renterName ?? 'Walk-in'),
-                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600, letterSpacing: -0.2),
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
                 StatusChip(s.status == 'LOCKED' && s.lockReason != 'REMOTE' ? 'EXPIRED' : s.status),
@@ -755,37 +756,42 @@ class _OwnerPanelState extends State<_OwnerPanel> {
                 free: s.isTestSession,
               ),
               if (!s.isTestSession) ...[
-                const SizedBox(height: 14),
+                const SizedBox(height: 16),
                 if (walkIn)
-                  const Well(child: Text('Walk-in: paid upfront.', style: TextStyle(color: LX.muted)))
+                  const Notice('Walk-ins pay upfront.')
                 else
                   PaidToggle(paid: _paid, onChanged: (v) => setState(() => _paid = v)),
               ],
-              const SizedBox(height: 14),
-              FilledButton.icon(
+              const SizedBox(height: 16),
+              FilledButton(
+                style: FilledButton.styleFrom(minimumSize: const Size(0, 50)),
                 onPressed: _seconds < 60 || _busy ? null : () => _run(() => c.ownerExtend(_seconds, walkIn || _paid)),
-                icon: const Icon(Icons.more_time_rounded, size: 20),
-                label: Text('${locked ? 'Extend & continue' : 'Extend'} · '
+                child: Text('${locked ? 'Extend & continue' : 'Extend'} · '
                     '${formatPeso(s.isTestSession ? 0 : priceFor(_seconds))}'),
               ),
             ]),
           ),
         ],
         const SectionTitle('Controls'),
-        TileGrid(children: tiles),
+        GroupCard(indent: 50, children: controls),
         const SectionTitle('Protection'),
         _ProtectionsCard(c: c),
         if (s.status == 'AVAILABLE') ...[
           const SizedBox(height: 18),
-          TextButton.icon(
-            // Reached only after the owner PIN above: the same credential guards sign-out.
-            onPressed: () async {
-              Navigator.of(context).pop();
-              await c.signOutUnit();
-            },
-            icon: const Icon(Icons.logout_rounded, color: LX.red, size: 18),
-            label: const Text('Sign out this phone', style: TextStyle(color: LX.red)),
-          ),
+          GroupCard(indent: 50, children: [
+            ActionRow(
+              // Reached only after the owner PIN above: the same credential guards sign-out.
+              icon: Icons.logout_rounded,
+              title: 'Sign out this phone',
+              subtitle: 'It stops being a rental phone until it signs in again',
+              destructive: true,
+              chevron: false,
+              onTap: () async {
+                Navigator.of(context).pop();
+                await c.signOutUnit();
+              },
+            ),
+          ]),
         ],
       ],
     );
@@ -806,18 +812,22 @@ class _NotProtectedCard extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 4),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         const Row(children: [
-          IconTile(Icons.gpp_maybe_rounded, color: LX.amber, size: 36),
-          SizedBox(width: 12),
+          Icon(Icons.shield_outlined, color: LX.amber, size: 20),
+          SizedBox(width: 10),
           Expanded(
-            child: Text('Not fully protected', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+            child: Text('Not fully protected', style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w600)),
           ),
         ]),
         const SizedBox(height: 12),
         const Text(
-          'This phone is not set up as Device Owner, so Android does not let HULAM KO! fully block uninstall, '
-          'factory reset or safe mode, and the lock can be slipped through the notification shade. '
-          'For the full lock, set it up once with a computer (docs/DEVICE_OWNER_SETUP.md).',
+          'Without Device Owner, a renter can still uninstall, factory reset or slip past the lock '
+          'from the notification shade. Set it up once from a computer for the full lock.',
           style: TextStyle(color: LX.muted, fontSize: 13.5, height: 1.45),
+        ),
+        const SizedBox(height: 6),
+        const Text(
+          'Guide: docs/DEVICE_OWNER_SETUP.md',
+          style: TextStyle(color: LX.faint, fontSize: 12),
         ),
         const SizedBox(height: 14),
         const Eyebrow('Turn these on now'),
@@ -852,7 +862,7 @@ class _FixRow extends StatelessWidget {
         padding: const EdgeInsets.symmetric(vertical: 6),
         child: Row(children: [
           Icon(done ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
-              size: 20, color: done ? LX.emerald : LX.faint),
+              size: 19, color: done ? LX.emerald : LX.ghost),
           const SizedBox(width: 10),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -865,7 +875,7 @@ class _FixRow extends StatelessWidget {
             const Pill('On', color: LX.emerald, dense: true)
           else
             OutlinedButton(
-              style: OutlinedButton.styleFrom(minimumSize: const Size(0, 38), padding: const EdgeInsets.symmetric(horizontal: 14)),
+              style: OutlinedButton.styleFrom(minimumSize: const Size(0, 36), padding: const EdgeInsets.symmetric(horizontal: 14)),
               onPressed: () => onTap(),
               child: Text(action),
             ),
@@ -940,8 +950,8 @@ class _SetupOwnerPinScreenState extends State<_SetupOwnerPinScreen> {
   Widget build(BuildContext context) {
     final title = switch (_step) {
       _SetupStep.verify => 'Enter an existing owner PIN',
-      _SetupStep.enter => 'New owner PIN: ${widget.c.setupLabel}',
-      _SetupStep.confirm => 'Repeat the PIN for ${widget.c.setupLabel}',
+      _SetupStep.enter => 'Choose a new owner PIN',
+      _SetupStep.confirm => 'Repeat the new PIN',
     };
     return Scaffold(
       body: Backdrop(
@@ -955,10 +965,14 @@ class _SetupOwnerPinScreenState extends State<_SetupOwnerPinScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    const Center(child: IconTile(Icons.key_rounded, size: 52)),
+                    const Center(child: IconTile(Icons.key_outlined, size: 48)),
                     const SizedBox(height: 16),
                     Text(title, textAlign: TextAlign.center, style: Theme.of(context).textTheme.headlineMedium),
-                    const SizedBox(height: 8),
+                    if (_step != _SetupStep.verify) ...[
+                      const SizedBox(height: 10),
+                      Center(child: Pill(widget.c.setupLabel, icon: Icons.person_outline_rounded)),
+                    ],
+                    const SizedBox(height: 10),
                     const Text(
                       "Requested by the owner. Any of this phone's owner PINs unlocks it when it is locked "
                       'or out of time, and is needed to sign it out.',
@@ -1049,7 +1063,7 @@ class _ProtectionsCard extends StatelessWidget {
             borderRadius: BorderRadius.circular(99),
             child: LinearProgressIndicator(
               value: on / _labels.length,
-              minHeight: 5,
+              minHeight: 4,
               backgroundColor: Colors.white.withValues(alpha: 0.06),
               color: c.deviceOwner ? LX.emerald : LX.amber,
             ),
@@ -1060,9 +1074,9 @@ class _ProtectionsCard extends StatelessWidget {
               padding: const EdgeInsets.symmetric(vertical: 4),
               child: Row(children: [
                 Icon(
-                  p[e.key] == true ? Icons.check_circle_rounded : Icons.remove_circle_outline_rounded,
-                  size: 17,
-                  color: p[e.key] == true ? LX.emerald : LX.faint,
+                  p[e.key] == true ? Icons.check_rounded : Icons.remove_rounded,
+                  size: 16,
+                  color: p[e.key] == true ? LX.emerald : LX.ghost,
                 ),
                 const SizedBox(width: 10),
                 Expanded(
@@ -1095,7 +1109,7 @@ class _ProtectionsCard extends StatelessWidget {
             alignment: Alignment.centerLeft,
             child: TextButton.icon(
               onPressed: () => _removeProtection(context),
-              icon: const Icon(Icons.no_encryption_gmailerrorred_rounded, color: LX.red, size: 18),
+              icon: const Icon(Icons.no_encryption_outlined, color: LX.red, size: 18),
               label: const Text('Remove protection (to uninstall or reset)', style: TextStyle(color: LX.red, fontSize: 13)),
             ),
           ),
@@ -1105,7 +1119,7 @@ class _ProtectionsCard extends StatelessWidget {
   }
 
   static Widget _small(String label, Future<void> Function() onTap) => OutlinedButton(
-        style: OutlinedButton.styleFrom(minimumSize: const Size(0, 38), padding: const EdgeInsets.symmetric(horizontal: 14)),
+        style: OutlinedButton.styleFrom(minimumSize: const Size(0, 36), padding: const EdgeInsets.symmetric(horizontal: 12)),
         onPressed: () => onTap(),
         child: Text(label),
       );
@@ -1196,7 +1210,7 @@ class _RemoveProtectionDialogState extends State<_RemoveProtectionDialog> {
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
           FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: LX.red, foregroundColor: Colors.white, minimumSize: const Size(0, 44)),
+            style: FilledButton.styleFrom(backgroundColor: LX.redStrong, foregroundColor: Colors.white, minimumSize: const Size(0, 44)),
             onPressed: _busy ? null : _remove,
             child: Text(_busy ? 'Removing…' : 'Remove protection'),
           ),

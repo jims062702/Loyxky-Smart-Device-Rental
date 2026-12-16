@@ -69,7 +69,7 @@ On Android the app installs as **HULAM KO!**
 <td valign="top">
 
 ### 👥 Renters, saved time & utang
-- Renter profiles with a running unpaid balance (`total_utang`)
+- Renter profiles with a running unpaid balance (`total_utang`); edit or delete them from the web or the mobile admin
 - **Saved time**: paid time a renter has not used. *Start session* puts all of it on the phone; *End session*
   gives back what is left, even when the owner ends it offline on the phone
 - **Add time** to a renter any time (paid or utang): saved for later, or straight onto the phone they are using
@@ -90,6 +90,7 @@ On Android the app installs as **HULAM KO!**
 - **Test alarm**: 5 seconds at max volume, then it stops by itself
 - A **protection password** that you can change any time: the only way to uninstall HULAM KO! or reset a rental phone
 - Fingerprint/face on the owner's phone before PINs are revealed
+- **Hand-over ready**: the admin can change their sign-in email and password (web and mobile). The new email takes effect once its confirmation link is opened
 
 </td>
 </tr>

@@ -27,14 +27,44 @@ import { needsAttention } from './live';
 import { hashPin, randomSalt } from './pin';
 import { MAX_UNLOCK_PINS, type CommandType, type Device, type EventType, type Renter } from './types';
 
-export type CommitResult = 'synced' | 'queued';
+/** 'saved': sent now. 'queued': this browser is offline; Firestore keeps it and sends it when back online. */
+export type CommitResult = 'saved' | 'queued';
 
-/** Resolves on server ack, or reports "queued" after 3 s (offline — Firestore will retry). */
-export async function commitSmart(b: WriteBatch): Promise<CommitResult> {
-  const committed = b.commit().then(() => 'synced' as const);
-  committed.catch((e) => console.error('[LOYXKY] write failed', e));
-  const queued = new Promise<'queued'>((r) => setTimeout(() => r('queued'), 3000));
-  return Promise.race([committed, queued]);
+// ---------------------------------------------------------------- instant saves
+// Firestore applies a write to its local cache the moment it is made, so every screen (dashboard, renters,
+// analytics…) shows the change at once. We never wait for the server's confirmation: the write goes out in the
+// background (kept and retried while offline). If the server ever refuses it, Firestore undoes the local change
+// and the listener below shows an error toast.
+
+type WriteErrorListener = (label: string | null, error: Error) => void;
+let onWriteError: WriteErrorListener = (label, e) => console.error('[LOYXKY] write failed', label, e);
+let writeLabel: string | null = null;
+
+/** The toast layer registers here, so a write the server refuses later still shows an error. */
+export function setWriteErrorListener(fn: WriteErrorListener) {
+  onWriteError = fn;
+}
+
+/** Runs an action with a name, so an error that comes back later can say which change failed. */
+export async function withWriteLabel<T>(label: string, fn: () => Promise<T>): Promise<T> {
+  writeLabel = label;
+  try {
+    return await fn();
+  } finally {
+    writeLabel = null;
+  }
+}
+
+/** Sends a server write in the background; reports a later refusal instead of waiting for it. */
+function inBackground(write: Promise<unknown>) {
+  const label = writeLabel;
+  write.catch((e) => onWriteError(label, e as Error));
+}
+
+/** Applies the batch at once (local cache → every screen) and returns without waiting for the server. */
+function commitNow(b: WriteBatch): CommitResult {
+  inBackground(b.commit());
+  return navigator.onLine ? 'saved' : 'queued';
 }
 
 function uid(): string {
@@ -177,7 +207,7 @@ export async function startSession(
       updatedAt: serverTimestamp(),
     });
   }
-  return commitSmart(b);
+  return commitNow(b);
 }
 
 /**
@@ -211,7 +241,7 @@ export async function addRenterTime(
     isTestSession: false,
     note: 'Added to saved time',
   });
-  return commitSmart(b);
+  return commitNow(b);
 }
 
 /** "Test Unit - 1 Min": 60 s, ₱0.00, excluded from revenue & utang analytics. */
@@ -253,21 +283,21 @@ export async function startTestSession(device: Device): Promise<CommitResult> {
     paid: true,
     isTestSession: true,
   });
-  return commitSmart(b);
+  return commitNow(b);
 }
 
 export async function pauseSession(device: Device) {
   const b = writeBatch(db);
   addCommand(b, device, 'PAUSE');
   addEvent(b, { type: 'SESSION_PAUSE', device });
-  return commitSmart(b);
+  return commitNow(b);
 }
 
 export async function resumeSession(device: Device) {
   const b = writeBatch(db);
   addCommand(b, device, 'RESUME');
   addEvent(b, { type: 'SESSION_RESUME', device });
-  return commitSmart(b);
+  return commitNow(b);
 }
 
 /**
@@ -307,7 +337,7 @@ export async function extendSession(
       updatedAt: serverTimestamp(),
     });
   }
-  return commitSmart(b);
+  return commitNow(b);
 }
 
 /** Remote lock: phone locks immediately and starts the max-volume "Bayad!" alarm. */
@@ -315,7 +345,7 @@ export async function remoteLock(device: Device) {
   const b = writeBatch(db);
   addCommand(b, device, 'LOCK');
   addEvent(b, { type: 'DEVICE_LOCK', device, note: 'Remote lock' });
-  return commitSmart(b);
+  return commitNow(b);
 }
 
 /**
@@ -334,44 +364,45 @@ export async function unlockOnly(device: Device, saveTime = true) {
       updatedAt: serverTimestamp(),
     });
   }
-  return commitSmart(b);
+  return commitNow(b);
 }
 
 export async function silenceAlarm(device: Device) {
   const b = writeBatch(db);
   addCommand(b, device, 'SILENCE');
-  return commitSmart(b);
+  return commitNow(b);
 }
 
 /** Plays the real alarm path on the phone for ~5 s (max volume + Bisaya voice). */
 export async function testAlarmOnDevice(device: Device) {
   const b = writeBatch(db);
   addCommand(b, device, 'TEST_ALARM');
-  return commitSmart(b);
+  return commitNow(b);
 }
 
 // ---------------------------------------------------------------- renters
 
 export async function createRenter(data: { name: string; contact: string; idNotes: string }) {
   const ref = doc(collection(db, 'renters'));
-  await setDoc(ref, {
+  inBackground(setDoc(ref, {
     id: ref.id,
     name: data.name.trim(),
     contact: data.contact.trim(),
     idNotes: data.idNotes.trim(),
     total_utang: 0,
+    saved_seconds: 0,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
-  });
+  }));
   return ref.id;
 }
 
 export async function updateRenter(id: string, data: Partial<Pick<Renter, 'name' | 'contact' | 'idNotes'>>) {
-  await updateDoc(doc(db, 'renters', id), { ...data, updatedAt: serverTimestamp() });
+  inBackground(updateDoc(doc(db, 'renters', id), { ...data, updatedAt: serverTimestamp() }));
 }
 
 export async function deleteRenter(id: string) {
-  await deleteDoc(doc(db, 'renters', id));
+  inBackground(deleteDoc(doc(db, 'renters', id)));
 }
 
 /** "Pay Utang": reduces the running balance and logs UTANG_PAYMENT (counted as cash). */
@@ -393,7 +424,7 @@ export async function payUtang(renter: Renter, amount: number): Promise<CommitRe
     paid: true,
     isTestSession: false,
   });
-  return commitSmart(b);
+  return commitNow(b);
 }
 
 // ---------------------------------------------------------------- devices
@@ -409,8 +440,10 @@ export async function provisionDevice(input: {
   password: string;
   model: string;
 }) {
+  // Creating the sign-in account needs the server (Firebase Auth); the documents after it do not wait.
   const deviceUid = await provisionDeviceAccount(input.email.trim(), input.password);
-  await setDoc(doc(db, 'devices', deviceUid), {
+  const b = writeBatch(db);
+  b.set(doc(db, 'devices', deviceUid), {
     id: deviceUid,
     label: input.label.trim(),
     email: input.email.trim().toLowerCase(),
@@ -436,16 +469,17 @@ export async function provisionDevice(input: {
     createdBy: uid(),
   });
   // Kept for the sign-in QR (admins only).
-  await setDoc(doc(db, 'deviceLogins', deviceUid), {
+  b.set(doc(db, 'deviceLogins', deviceUid), {
     email: input.email.trim().toLowerCase(),
     password: input.password,
     updatedAt: serverTimestamp(),
   });
+  commitNow(b);
   return deviceUid;
 }
 
 export async function updateDeviceMeta(id: string, data: { label?: string; model?: string; notes?: string }) {
-  await updateDoc(doc(db, 'devices', id), data);
+  inBackground(updateDoc(doc(db, 'devices', id), data));
 }
 
 export async function deleteDevice(id: string) {
@@ -453,7 +487,7 @@ export async function deleteDevice(id: string) {
   b.delete(doc(db, 'devices', id));
   b.delete(doc(db, 'deviceLogins', id));
   b.delete(doc(db, 'deviceSecrets', id));
-  return commitSmart(b);
+  return commitNow(b);
 }
 
 // ---------------------------------------------------------------- QR sign-in for rental phones
@@ -484,7 +518,7 @@ export async function saveDeviceLogin(device: Device, password: string): Promise
   }
   if (uid !== device.id) throw new Error('That account belongs to a different phone.');
   const login = { email: device.email, password };
-  await setDoc(doc(db, 'deviceLogins', device.id), { ...login, updatedAt: serverTimestamp() });
+  inBackground(setDoc(doc(db, 'deviceLogins', device.id), { ...login, updatedAt: serverTimestamp() }));
   return login;
 }
 
@@ -499,15 +533,19 @@ export const unlockPinCount = (d: Device) => Object.keys(d.unlockPins ?? {}).len
 export async function requestUnlockSetup(device: Device, label: string) {
   if (device.status !== 'AVAILABLE') throw new Error('Add owner PINs while the unit is Available (not rented).');
   if (unlockPinCount(device) >= MAX_UNLOCK_PINS) throw new Error(`A unit can hold at most ${MAX_UNLOCK_PINS} PINs.`);
-  await updateDoc(doc(db, 'devices', device.id), {
-    unlockSetup: { method: 'PIN', status: 'REQUESTED', label: label.trim() || 'Owner', requestedAt: serverTimestamp(), configuredAt: null },
-  });
+  inBackground(
+    updateDoc(doc(db, 'devices', device.id), {
+      unlockSetup: { method: 'PIN', status: 'REQUESTED', label: label.trim() || 'Owner', requestedAt: serverTimestamp(), configuredAt: null },
+    }),
+  );
 }
 
 export async function cancelUnlockSetupRequest(device: Device) {
-  await updateDoc(doc(db, 'devices', device.id), {
-    'unlockSetup.status': unlockPinCount(device) > 0 ? 'CONFIGURED' : 'CANCELLED',
-  });
+  inBackground(
+    updateDoc(doc(db, 'devices', device.id), {
+      'unlockSetup.status': unlockPinCount(device) > 0 ? 'CONFIGURED' : 'CANCELLED',
+    }),
+  );
 }
 
 /** Removes one owner PIN from a unit (hash on the device doc + plain copy). */
@@ -515,7 +553,7 @@ export async function removeUnlockPin(device: Device, pinId: string) {
   const b = writeBatch(db);
   b.update(doc(db, 'devices', device.id), { [`unlockPins.${pinId}`]: deleteField() });
   b.set(doc(db, 'deviceSecrets', device.id), { pins: { [pinId]: deleteField() } }, { merge: true });
-  return commitSmart(b);
+  return commitNow(b);
 }
 
 /** The unit's plain-text owner PINs by id (admins only, see deviceSecrets rules). */
@@ -538,7 +576,7 @@ export async function saveMasterPin(pin: string) {
     { merge: true },
   );
   b.set(doc(db, 'settings', 'devicePin'), { salt, hash, updatedAt: serverTimestamp() });
-  return commitSmart(b);
+  return commitNow(b);
 }
 
 /**
@@ -551,7 +589,7 @@ export async function saveProtectionPassword(password: string) {
   const b = writeBatch(db);
   b.set(doc(db, 'settings', 'global'), { protectionPassword: password, updatedAt: serverTimestamp() }, { merge: true });
   b.set(doc(db, 'settings', 'protection'), { salt, hash, updatedAt: serverTimestamp() });
-  return commitSmart(b);
+  return commitNow(b);
 }
 
 /** First run: the very first account becomes the owner (enforced by security rules). */

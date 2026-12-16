@@ -1,5 +1,5 @@
 /**
- * Browser alarm: loops the bundled /sounds/bayad-bisaya.mp3, falls back to
+ * Browser alarm: loops the bundled /sounds/rentsound.mp3, falls back to
  * speechSynthesis ("Bayad, bayad, bayad, bayad!"). Browsers can NOT force the
  * system volume or block volume keys; that is Android-native only (see Settings).
  */
@@ -14,7 +14,7 @@ class WebAlarm {
 
   private ensureAudio(): HTMLAudioElement {
     if (!this.audio) {
-      this.audio = new Audio('/sounds/bayad-bisaya.mp3');
+      this.audio = new Audio('/sounds/rentsound.mp3');
       this.audio.loop = true;
       this.audio.preload = 'auto';
     }

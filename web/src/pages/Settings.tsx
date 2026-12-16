@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useState, type FormEvent, type ReactNode } from 'react';
 import { signOut } from 'firebase/auth';
 import { ChevronDown, Eye, EyeOff, LockKeyhole, ShieldCheck, Store, UserRound, Volume2 } from 'lucide-react';
 import { useAdminData } from '../hooks/useAdminData';
@@ -7,7 +7,8 @@ import { isValidPin, isValidProtectionPassword } from '../lib/pin';
 import { formatPeso, priceFor, RATE_PER_HOUR } from '../lib/pricing';
 import { webAlarm } from '../lib/alarm';
 import { auth } from '../lib/firebase';
-import { PageHeader, PasswordInput, useToast } from '../components/ui';
+import { accountErrorText, changeEmail, changePassword, isValidEmail } from '../lib/account';
+import { Modal, ModalActions, PageHeader, PasswordInput, useToast } from '../components/ui';
 
 const CAPABILITIES: { feature: string; android: string; web: string; webOk: boolean | 'partial' }[] = [
   { feature: 'Local countdown (offline)', android: 'Native foreground service, elapsedRealtime()', web: 'performance.now() while the tab is open', webOk: 'partial' },
@@ -35,6 +36,7 @@ export default function Settings() {
   const [prot, setProt] = useState('');
   const [prot2, setProt2] = useState('');
   const canSaveProt = isValidProtectionPassword(prot) && prot === prot2;
+  const [account, setAccount] = useState<'email' | 'password' | null>(null);
 
   return (
     <div className="space-y-6">
@@ -134,13 +136,29 @@ export default function Settings() {
 
       </Section>
 
-      <Section icon={<UserRound size={16} />} title="Account">
-        <Row title="Signed in" description={auth.currentUser?.email ?? ''}>
+      <Section
+        icon={<UserRound size={16} />}
+        title="Account"
+        sub="Handing the shop to a new owner? Change the email and password here, then the master PIN and protection password above."
+      >
+        <Row title="Email" description={auth.currentUser?.email ?? ''}>
+          <button className="btn-ghost" onClick={() => setAccount('email')}>
+            Change email
+          </button>
+        </Row>
+        <Row title="Password" description="The password you sign in with.">
+          <button className="btn-ghost" onClick={() => setAccount('password')}>
+            Change password
+          </button>
+        </Row>
+        <Row title="Sign out" description="You can sign in again with the same email and password.">
           <button className="btn-ghost" onClick={() => signOut(auth)}>
             Sign out
           </button>
         </Row>
       </Section>
+      <ChangeEmailModal open={account === 'email'} onClose={() => setAccount(null)} />
+      <ChangePasswordModal open={account === 'password'} onClose={() => setAccount(null)} />
 
       <details className="card group">
         <summary className="flex cursor-pointer select-none items-center justify-between px-4 py-3 text-sm font-medium text-zinc-300 hover:text-zinc-100">
@@ -210,5 +228,174 @@ function Row({ title, description, children }: { title: string; description?: st
       </div>
       <div className="shrink-0">{children}</div>
     </div>
+  );
+}
+
+function ChangeEmailModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [sentTo, setSentTo] = useState<string | null>(null);
+  const current = auth.currentUser?.email ?? '';
+  const valid = isValidEmail(email) && email.trim().toLowerCase() !== current.toLowerCase() && password.length > 0;
+
+  const close = () => {
+    onClose();
+    // Clear after the closing animation, so the form doesn't flash empty while it fades out.
+    window.setTimeout(() => {
+      setEmail('');
+      setPassword('');
+      setError(null);
+      setSentTo(null);
+    }, 200);
+  };
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!valid || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await changeEmail(password, email);
+      setSentTo(email.trim());
+    } catch (err) {
+      setError(accountErrorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (sentTo) {
+    return (
+      <Modal open={open} onClose={close} title="Check the new inbox">
+        <div className="space-y-3 text-sm leading-relaxed text-zinc-400 [&_b]:font-medium [&_b]:text-zinc-100">
+          <p>
+            We sent a confirmation link to <b>{sentTo}</b>. Open it to finish the change.
+          </p>
+          <p>
+            Until then, keep signing in with <b>{current}</b>. After the change you'll be signed out; sign in again with the new
+            email. Your shop and admin access stay the same.
+          </p>
+          <p className="text-[13px] text-zinc-500">No email after a few minutes? Check spam, or try again.</p>
+        </div>
+        <ModalActions>
+          <button className="btn-primary" onClick={close}>
+            Done
+          </button>
+        </ModalActions>
+      </Modal>
+    );
+  }
+
+  return (
+    <Modal
+      open={open}
+      onClose={close}
+      title="Change email"
+      description={
+        <>
+          You sign in with <span className="text-zinc-200">{current}</span>.
+        </>
+      }
+    >
+      <form onSubmit={submit} className="space-y-4">
+        <div>
+          <label className="label" htmlFor="newEmail">
+            New email
+          </label>
+          <input id="newEmail" className="input" type="email" autoComplete="email" autoFocus value={email} onChange={(e) => setEmail(e.target.value)} />
+        </div>
+        <div>
+          <label className="label" htmlFor="emailCurrentPassword">
+            Current password
+          </label>
+          <PasswordInput id="emailCurrentPassword" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+        </div>
+        <p className="text-[13px] text-zinc-500">We email a confirmation link to the new address. The email changes only when that link is opened.</p>
+        {error && <p className="text-[13px] text-red-400">{error}</p>}
+        <ModalActions>
+          <button type="button" className="btn-ghost" onClick={close}>
+            Cancel
+          </button>
+          <button type="submit" className="btn-primary" disabled={!valid || busy}>
+            {busy ? 'Sending…' : 'Send confirmation link'}
+          </button>
+        </ModalActions>
+      </form>
+    </Modal>
+  );
+}
+
+function ChangePasswordModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const { push } = useToast();
+  const [current, setCurrent] = useState('');
+  const [next, setNext] = useState('');
+  const [repeat, setRepeat] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const valid = current.length > 0 && next.length >= 6 && next === repeat;
+
+  const close = () => {
+    onClose();
+    window.setTimeout(() => {
+      setCurrent('');
+      setNext('');
+      setRepeat('');
+      setError(null);
+    }, 200);
+  };
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!valid || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await changePassword(current, next);
+      close();
+      push('success', 'Password changed. Other devices on this account must sign in again.');
+    } catch (err) {
+      setError(accountErrorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal open={open} onClose={close} title="Change password" description={auth.currentUser?.email ?? ''}>
+      <form onSubmit={submit} className="space-y-4">
+        <input type="email" className="hidden" autoComplete="username" value={auth.currentUser?.email ?? ''} readOnly />
+        <div>
+          <label className="label" htmlFor="currentPassword">
+            Current password
+          </label>
+          <PasswordInput id="currentPassword" autoComplete="current-password" autoFocus value={current} onChange={(e) => setCurrent(e.target.value)} />
+        </div>
+        <div>
+          <label className="label" htmlFor="newPassword">
+            New password
+          </label>
+          <PasswordInput id="newPassword" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} />
+          {next && next.length < 6 && <p className="mt-1.5 text-xs text-zinc-500">Use at least 6 characters.</p>}
+        </div>
+        <div>
+          <label className="label" htmlFor="repeatPassword">
+            Repeat new password
+          </label>
+          <PasswordInput id="repeatPassword" autoComplete="new-password" value={repeat} onChange={(e) => setRepeat(e.target.value)} />
+          {repeat && next !== repeat && <p className="mt-1.5 text-xs text-red-400">The passwords don't match.</p>}
+        </div>
+        {error && <p className="text-[13px] text-red-400">{error}</p>}
+        <ModalActions>
+          <button type="button" className="btn-ghost" onClick={close}>
+            Cancel
+          </button>
+          <button type="submit" className="btn-primary" disabled={!valid || busy}>
+            {busy ? 'Saving…' : 'Change password'}
+          </button>
+        </ModalActions>
+      </form>
+    </Modal>
   );
 }

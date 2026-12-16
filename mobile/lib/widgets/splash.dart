@@ -5,79 +5,42 @@ import 'common.dart';
 
 const appName = 'HULAM KO!';
 
-/// The HULAM KO! mascot logo (transparent PNG), with an optional cyan/orange halo.
+/// The HULAM KO! mascot logo (transparent PNG).
 class AppLogo extends StatelessWidget {
-  const AppLogo({super.key, this.size = 40, this.glow = false});
-  final double size;
-  final bool glow;
-
-  @override
-  Widget build(BuildContext context) {
-    final img = Image.asset(
-      'assets/images/logo.png',
-      height: size,
-      width: size * 0.853, // logo aspect (780 × 914)
-      fit: BoxFit.contain,
-      filterQuality: FilterQuality.medium,
-      semanticLabel: appName,
-    );
-    if (!glow) return img;
-    return SizedBox(
-      width: size * 1.5,
-      height: size * 1.3,
-      child: Stack(alignment: Alignment.center, children: [
-        Positioned(
-          left: 0,
-          child: _Halo(color: LX.brand, size: size * 0.95),
-        ),
-        Positioned(
-          right: 0,
-          child: _Halo(color: LX.accent, size: size * 0.95),
-        ),
-        img,
-      ]),
-    );
-  }
-}
-
-class _Halo extends StatelessWidget {
-  const _Halo({required this.color, required this.size});
-  final Color color;
+  const AppLogo({super.key, this.size = 40});
   final double size;
 
   @override
-  Widget build(BuildContext context) => Container(
-        width: size,
+  Widget build(BuildContext context) => Image.asset(
+        'assets/images/logo.png',
         height: size,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          gradient: RadialGradient(colors: [color.withValues(alpha: 0.30), color.withValues(alpha: 0)]),
-        ),
+        width: size * 0.853, // logo aspect (780 × 914)
+        fit: BoxFit.contain,
+        filterQuality: FilterQuality.medium,
+        semanticLabel: appName,
       );
 }
 
-/// "HULAM KO!" wordmark with the brand gradient.
+/// "HULAM KO!" set in Inter: plain white, tight and confident.
 class Wordmark extends StatelessWidget {
-  const Wordmark({super.key, this.size = 22, this.spacing = 0.5});
-  final double size, spacing;
+  const Wordmark({super.key, this.size = 22, this.color = LX.text});
+  final double size;
+  final Color color;
 
   @override
-  Widget build(BuildContext context) => ShaderMask(
-        shaderCallback: (r) => const LinearGradient(colors: [Colors.white, Color(0xFFE0F7FB), Color(0xFFFFE3CC)]).createShader(r),
-        child: Text(
-          appName,
-          style: TextStyle(
-            fontSize: size,
-            fontWeight: FontWeight.w800,
-            letterSpacing: spacing,
-            color: Colors.white,
-            height: 1,
-          ),
+  Widget build(BuildContext context) => Text(
+        appName,
+        style: TextStyle(
+          fontSize: size,
+          fontWeight: FontWeight.w700,
+          letterSpacing: size * 0.01,
+          color: color,
+          height: 1,
         ),
       );
 }
 
-/// Animated splash: logo rises in with its halo, then the wordmark and tagline.
+/// Splash: the logo settles in, then the wordmark and tagline fade up.
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key, required this.onDone});
   final VoidCallback onDone;
@@ -87,11 +50,10 @@ class SplashScreen extends StatefulWidget {
 }
 
 class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderStateMixin {
-  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 1700))
-    ..forward().whenComplete(() => Future.delayed(const Duration(milliseconds: 200), widget.onDone));
+  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 1300))
+    ..forward().whenComplete(() => Future.delayed(const Duration(milliseconds: 250), widget.onDone));
 
-  Animation<double> _iv(double a, double b, [Curve curve = Curves.easeOutCubic]) =>
-      CurvedAnimation(parent: _c, curve: Interval(a, b, curve: curve));
+  Animation<double> _iv(double a, double b) => CurvedAnimation(parent: _c, curve: Interval(a, b, curve: Curves.easeOutCubic));
 
   @override
   void dispose() {
@@ -101,38 +63,27 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
 
   @override
   Widget build(BuildContext context) {
-    final logo = _iv(0.0, 0.5, Curves.easeOutBack);
-    final fade = _iv(0.0, 0.3);
-    final title = _iv(0.35, 0.75);
-    final sub = _iv(0.55, 0.95);
+    final logo = _iv(0.0, 0.55);
+    final title = _iv(0.30, 0.80);
+    final sub = _iv(0.50, 1.0);
+    Widget rise(Animation<double> a, double dy, Widget child) => Opacity(
+          opacity: a.value,
+          child: Transform.translate(offset: Offset(0, dy * (1 - a.value)), child: child),
+        );
     return Scaffold(
       body: Backdrop(
+        tone: Tone.brand,
         child: AnimatedBuilder(
           animation: _c,
           builder: (context, _) => Center(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Opacity(
-                  opacity: fade.value,
-                  child: Transform.translate(
-                    offset: Offset(0, 24 * (1 - logo.value)),
-                    child: Transform.scale(scale: 0.82 + 0.18 * logo.value, child: const AppLogo(size: 150, glow: true)),
-                  ),
-                ),
-                const SizedBox(height: 18),
-                Opacity(
-                  opacity: title.value,
-                  child: Transform.translate(
-                    offset: Offset(0, 12 * (1 - title.value)),
-                    child: Wordmark(size: 40, spacing: 1 + 5 * (1 - title.value)),
-                  ),
-                ),
+                rise(logo, 14, Transform.scale(scale: 0.94 + 0.06 * logo.value, child: const AppLogo(size: 112))),
+                const SizedBox(height: 22),
+                rise(title, 8, const Wordmark(size: 30)),
                 const SizedBox(height: 10),
-                Opacity(
-                  opacity: sub.value,
-                  child: const Eyebrow('Phone rental · On time, every time', color: LX.muted),
-                ),
+                rise(sub, 6, const Text('Phone rental, on time.', style: TextStyle(color: LX.faint, fontSize: 14))),
               ],
             ),
           ),

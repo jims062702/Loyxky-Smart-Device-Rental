@@ -9,7 +9,7 @@ import 'native.dart';
 ///  * On a RENTAL phone the enforcement alarm is played natively (AlarmController.kt)
 ///    so it survives the UI being closed; "Test Alarm" goes through that real path.
 ///  * On the OWNER's phone (admin mode) this class previews the same bundled
-///    bayad-bisaya.mp3, with flutter_tts as fallback if the file cannot play.
+///    rentsound.mp3, with flutter_tts as fallback if the file cannot play.
 class LoyxkyAudio {
   static const alarmText = 'Bayad, bayad, bayad, bayad!';
   static final AudioPlayer _player = AudioPlayer(playerId: 'loyxky-alarm');
@@ -41,7 +41,7 @@ class LoyxkyAudio {
       ));
       await _player.setReleaseMode(ReleaseMode.loop);
       await _player.setVolume(1);
-      await _player.play(AssetSource('sounds/bayad-bisaya.mp3'));
+      await _player.play(AssetSource('sounds/rentsound.mp3'));
     } catch (_) {
       if (_stopTimer?.isActive ?? false) await _speakLoop();
     }

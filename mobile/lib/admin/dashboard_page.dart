@@ -40,36 +40,36 @@ class _DashboardPageState extends State<DashboardPage> {
       ..sort((a, b) => _rank(a, now).compareTo(_rank(b, now)));
     final active = data.devices.where((d) => d.status == 'ACTIVE' && !d.needsAttention(now)).length;
     final available = data.devices.where((d) => d.status == 'AVAILABLE').length;
+    final n = data.devices.length;
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 110),
+      padding: pagePadding,
       children: [
+        PageHeader(
+          'Dashboard',
+          sub: data.loading ? 'Loading…' : '$n ${n == 1 ? 'phone' : 'phones'} · $active in use · $available free',
+        ),
         // ---- Locked phones FIRST ----
         if (locked.isNotEmpty) ...[
           _LockedSection(data: data, devices: locked),
-          const SizedBox(height: 14),
+          const SizedBox(height: 12),
         ],
-        Row(children: [
-          Expanded(child: _Kpi(Icons.timelapse_rounded, 'Active', '$active', LX.brand)),
-          const SizedBox(width: 10),
-          Expanded(child: _Kpi(Icons.lock_rounded, 'Locked', '${locked.length}', LX.red)),
-        ]),
-        const SizedBox(height: 10),
-        Row(children: [
-          Expanded(child: _Kpi(Icons.check_circle_outline_rounded, 'Available', '$available', LX.emerald)),
-          const SizedBox(width: 10),
-          Expanded(child: _Kpi(Icons.receipt_long_rounded, 'Utang', formatPeso(data.outstanding), LX.amber)),
-        ]),
-        const SizedBox(height: 14),
+        _Overview(active: active, locked: locked.length, available: available, utang: data.outstanding),
+        const SizedBox(height: 12),
         FilledButton.icon(
-          style: FilledButton.styleFrom(minimumSize: const Size(0, 56)),
+          style: FilledButton.styleFrom(minimumSize: const Size(0, 50)),
           onPressed: available == 0 ? null : () => showStartSession(context, data),
-          icon: const Icon(Icons.play_arrow_rounded),
+          icon: const Icon(Icons.play_arrow_rounded, size: 20),
           label: Text(available == 0 ? 'No phone available' : 'Start session'),
         ),
-        SectionTitle('Phones', trailing: Text('${data.devices.length}', style: const TextStyle(color: LX.faint))),
+        SectionTitle('Phones', trailing: Count(n)),
         if (!data.loading && data.devices.isEmpty)
           const Panel(
-            child: Text('No rental phones yet: add one in the Devices tab.', textAlign: TextAlign.center, style: TextStyle(color: LX.muted)),
+            padding: EdgeInsets.symmetric(horizontal: 20, vertical: 28),
+            child: Column(children: [
+              Text('No rental phones yet', style: TextStyle(fontWeight: FontWeight.w600)),
+              SizedBox(height: 4),
+              Text('Add one in the Devices tab.', style: TextStyle(color: LX.muted, fontSize: 13)),
+            ]),
           ),
         for (final d in sorted) _DeviceCard(data: data, d: d, now: now),
       ],
@@ -77,35 +77,64 @@ class _DashboardPageState extends State<DashboardPage> {
   }
 }
 
-class _Kpi extends StatelessWidget {
-  const _Kpi(this.icon, this.label, this.value, this.color);
-  final IconData icon;
-  final String label, value;
-  final Color color;
+/// Four numbers in one card, split by hairlines.
+class _Overview extends StatelessWidget {
+  const _Overview({required this.active, required this.locked, required this.available, required this.utang});
+  final int active, locked, available;
+  final double utang;
 
   @override
-  Widget build(BuildContext context) => Panel(
-        padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
-        radius: 20,
-        child: Row(children: [
-          IconTile(icon, color: color, size: 38),
-          const SizedBox(width: 12),
-          Expanded(
+  Widget build(BuildContext context) {
+    Widget cell(String label, String value, Color dot, {Color? valueColor, bool live = false}) => Expanded(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 12, 15),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(label, style: const TextStyle(color: LX.muted, fontSize: 12.5)),
-              const SizedBox(height: 2),
+              Row(children: [
+                LiveDot(color: dot, live: live),
+                const SizedBox(width: 8),
+                Text(label, style: const TextStyle(color: LX.muted, fontSize: 12.5)),
+              ]),
+              const SizedBox(height: 8),
               FittedBox(
                 fit: BoxFit.scaleDown,
                 alignment: Alignment.centerLeft,
                 child: Text(
                   value,
-                  style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w700, fontFeatures: LX.tabular, letterSpacing: -0.3),
+                  style: TextStyle(
+                    fontSize: 24,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: -0.7,
+                    height: 1.1,
+                    fontFeatures: LX.tabular,
+                    color: valueColor ?? LX.text,
+                  ),
                 ),
               ),
             ]),
           ),
-        ]),
-      );
+        );
+    Widget vline() => VerticalDivider(width: 1, thickness: 1, color: LX.line);
+    return Panel(
+      padding: EdgeInsets.zero,
+      child: Column(children: [
+        IntrinsicHeight(
+          child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            cell('In use', '$active', LX.sky, live: active > 0),
+            vline(),
+            cell('Locked', '$locked', LX.red, live: locked > 0, valueColor: locked > 0 ? LX.red : null),
+          ]),
+        ),
+        const Divider(height: 1),
+        IntrinsicHeight(
+          child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            cell('Available', '$available', LX.emerald),
+            vline(),
+            cell('Utang', formatPeso(utang), LX.amber, valueColor: utang > 0 ? LX.amber : null),
+          ]),
+        ),
+      ]),
+    );
+  }
 }
 
 class _LockedSection extends StatelessWidget {
@@ -116,91 +145,88 @@ class _LockedSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Panel(
         tint: LX.red,
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Row(children: [
-              const IconTile(Icons.campaign_rounded, color: LX.red, size: 36),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text('Needs you now (${devices.length})',
-                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: Color(0xFFFFE4E6))),
-                  const Text('Locked or out of time', style: TextStyle(color: Color(0xFFFDA4AF), fontSize: 12.5)),
+              const LiveDot(color: LX.red, live: true, size: 7),
+              const SizedBox(width: 10),
+              const Expanded(child: Text('Needs you now', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600))),
+              Count(devices.length),
+            ]),
+            const Padding(
+              padding: EdgeInsets.only(left: 17, top: 2),
+              child: Text('Locked or out of time', style: TextStyle(color: LX.muted, fontSize: 12.5)),
+            ),
+            for (final d in devices) ...[
+              const SizedBox(height: 12),
+              Well(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  Row(children: [
+                    Expanded(
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text(d.label, style: const TextStyle(fontWeight: FontWeight.w600), overflow: TextOverflow.ellipsis),
+                        const SizedBox(height: 2),
+                        Text(
+                          '${d.renterName ?? 'Walk-in'}${d.isTestSession ? ' · test' : ''}',
+                          style: const TextStyle(color: LX.muted, fontSize: 12.5),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ]),
+                    ),
+                    const SizedBox(width: 8),
+                    StatusChip(d.lockReason == 'REMOTE' ? 'LOCKED' : 'EXPIRED'),
+                  ]),
+                  if (d.status == 'ACTIVE') ...[
+                    const SizedBox(height: 10),
+                    const Notice('Time is up. The phone locked itself and syncs when it is online.',
+                        icon: Icons.schedule_rounded, color: LX.amber),
+                  ],
+                  const SizedBox(height: 12),
+                  Row(children: [
+                    if (d.sessionId != null) ...[
+                      Expanded(child: _Btn.primary('Extend', () => showExtend(context, data, d))),
+                      const SizedBox(width: 8),
+                    ],
+                    Expanded(child: _Btn.secondary('End session', () => endSession(context, d))),
+                    if (d.alarmActive) ...[
+                      const SizedBox(width: 8),
+                      _IconBtn(
+                        icon: Icons.notifications_off_outlined,
+                        tooltip: 'Silence alarm',
+                        onTap: () => runAction(context, 'Alarm silenced', () => AdminActions.silence(d)),
+                      ),
+                    ],
+                  ]),
                 ]),
               ),
-            ]),
-            const SizedBox(height: 12),
-            for (final d in devices)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: Well(
-                  color: LX.red,
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                    Row(children: [
-                      Expanded(
-                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          Text(d.label, style: const TextStyle(fontWeight: FontWeight.w600)),
-                          Text(
-                            '${d.renterName ?? 'Walk-in'}${d.isTestSession ? ' · test' : ''}',
-                            style: const TextStyle(color: LX.muted, fontSize: 12.5),
-                          ),
-                        ]),
-                      ),
-                      StatusChip(d.lockReason == 'REMOTE' ? 'LOCKED' : 'EXPIRED'),
-                    ]),
-                    if (d.status == 'ACTIVE')
-                      const Padding(
-                        padding: EdgeInsets.only(top: 6),
-                        child: Text('Time is up: the phone locked itself and will sync when online.',
-                            style: TextStyle(color: LX.amber, fontSize: 12)),
-                      ),
-                    const SizedBox(height: 12),
-                    Row(children: [
-                      if (d.sessionId != null) ...[
-                        Expanded(
-                          child: FilledButton(
-                            style: FilledButton.styleFrom(minimumSize: const Size(0, 44)),
-                            onPressed: () => showExtend(context, data, d),
-                            child: const Text('Extend', maxLines: 1),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                      ],
-                      Expanded(
-                        child: OutlinedButton(
-                          style: OutlinedButton.styleFrom(minimumSize: const Size(0, 44)),
-                          onPressed: () => _unlockOnly(context, d),
-                          child: const Text('End session'),
-                        ),
-                      ),
-                      if (d.alarmActive) ...[
-                        const SizedBox(width: 8),
-                        IconButton.filled(
-                          style: IconButton.styleFrom(backgroundColor: LX.amber, foregroundColor: LX.ink950),
-                          tooltip: 'Silence alarm',
-                          onPressed: () => runAction(context, 'Alarm silenced', () => AdminActions.silence(d)),
-                          icon: const Icon(Icons.notifications_off_rounded),
-                        ),
-                      ],
-                    ]),
-                  ]),
-                ),
-              ),
+            ],
           ],
         ),
       );
 }
 
-Future<void> _unlockOnly(BuildContext context, DeviceDoc d) => endSession(context, d);
-
 Future<void> _lock(BuildContext context, DeviceDoc d) async {
-  if (await confirmDialog(context, 'Lock this phone now?',
-      '${d.label} locks right away and plays the max-volume "Bayad, bayad, bayad, bayad!" alarm.', 'Lock now')) {
+  if (await confirmDialog(context, 'Lock ${d.label} now?',
+      'It locks right away and the alarm plays at full volume until you silence it.', 'Lock now')) {
     if (context.mounted) await runAction(context, 'Lock sent to ${d.label}', () => AdminActions.remoteLock(d));
   }
 }
+
+/// Readable names for the commands a phone has not picked up yet.
+String commandText(String? type) => switch (type) {
+      'START' => 'Start session',
+      'EXTEND' => 'Extend',
+      'PAUSE' => 'Pause',
+      'RESUME' => 'Resume',
+      'LOCK' => 'Lock',
+      'SILENCE' => 'Silence alarm',
+      'TEST_ALARM' => 'Test alarm',
+      'UNLOCK_END' => 'End session',
+      final String t when t.isNotEmpty => t[0] + t.substring(1).toLowerCase().replaceAll('_', ' '),
+      _ => 'A command',
+    };
 
 class _DeviceCard extends StatelessWidget {
   const _DeviceCard({required this.data, required this.d, required this.now});
@@ -213,74 +239,122 @@ class _DeviceCard extends StatelessWidget {
     final rem = d.liveRemaining(now);
     final utang = data.renter(d.renterId)?.totalUtang ?? 0;
     final available = d.status == 'AVAILABLE';
-    final color = statusColor(d.statusLabel(now));
+    final paused = d.status == 'PAUSED';
+    final sub = d.model.isNotEmpty && d.model != d.label ? d.model : d.email;
+    final notices = <Widget>[
+      if (d.hasPendingCommand)
+        Notice('${commandText(d.lastCommandType)} is waiting for the phone. It may be offline.',
+            icon: Icons.schedule_rounded, color: LX.amber),
+      if (d.platform == 'android' && !d.deviceOwner)
+        const Notice('Basic lock only: this phone is not set up as Device Owner.',
+            icon: Icons.shield_outlined, color: LX.amber),
+    ];
     return Panel(
       margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(children: [
-            IconTile(Icons.smartphone_rounded, color: color, size: 38),
-            const SizedBox(width: 12),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Row(children: [
                   Flexible(
-                    child: Text(d.label, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15.5), overflow: TextOverflow.ellipsis),
+                    child: Text(d.label,
+                        style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15.5, letterSpacing: -0.2),
+                        overflow: TextOverflow.ellipsis),
                   ),
                   if (d.isTestSession && !available) ...[
-                    const SizedBox(width: 6),
-                    const Pill('TEST', color: LX.fuchsia, dense: true),
+                    const SizedBox(width: 8),
+                    const Pill('Test', dense: true),
                   ],
                 ]),
-                Text(d.model.isEmpty ? d.email : d.model,
-                    style: const TextStyle(color: LX.faint, fontSize: 12), overflow: TextOverflow.ellipsis),
+                if (sub.isNotEmpty) ...[
+                  const SizedBox(height: 2),
+                  Text(sub, style: const TextStyle(color: LX.faint, fontSize: 12.5), overflow: TextOverflow.ellipsis),
+                ],
               ]),
             ),
+            const SizedBox(width: 10),
             StatusChip(d.statusLabel(now)),
           ]),
           const SizedBox(height: 14),
-          Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-            Text(
-              available ? '—' : formatClock(rem, compact: d.isTestSession),
-              style: TextStyle(
-                fontSize: 32,
-                fontWeight: FontWeight.w300,
-                letterSpacing: -0.8,
-                fontFeatures: LX.tabular,
-                color: available ? LX.faint : (d.status == 'PAUSED' ? LX.amber : LX.text),
-              ),
-            ),
-            if (d.status == 'PAUSED')
-              const Padding(
-                padding: EdgeInsets.only(left: 8, bottom: 7),
-                child: Text('paused', style: TextStyle(color: LX.amber, fontSize: 12.5)),
-              ),
-            const Spacer(),
-            if (!available)
-              Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                Text(d.renterName ?? 'Walk-in', style: const TextStyle(fontWeight: FontWeight.w600)),
-                if (!d.isTestSession && d.renterId != null)
-                  Text('Utang ${formatPeso(utang)}', style: TextStyle(fontSize: 12, color: utang > 0 ? LX.amber : LX.faint)),
+          if (available)
+            const Text('Ready for the next renter.', style: TextStyle(color: LX.muted, fontSize: 13.5))
+          else
+            Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(
+                  formatClock(rem, compact: d.isTestSession),
+                  style: TextStyle(
+                    fontSize: 32,
+                    fontWeight: FontWeight.w500,
+                    letterSpacing: -1.2,
+                    height: 1,
+                    fontFeatures: LX.tabular,
+                    color: paused ? LX.amber : LX.text,
+                  ),
+                ),
+                const SizedBox(height: 5),
+                Text(paused ? 'Paused · time frozen' : 'Time left',
+                    style: const TextStyle(color: LX.faint, fontSize: 12)),
               ]),
-          ]),
-          if (d.hasPendingCommand)
-            Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Pill('${d.lastCommandType} waiting for the phone (offline?)', color: LX.amber, icon: Icons.schedule_rounded, dense: true),
-            ),
-          if (d.platform == 'android' && !d.deviceOwner)
-            const Padding(
-              padding: EdgeInsets.only(top: 8),
-              child: Pill('Not Device Owner: basic lock only', color: LX.amber, icon: Icons.gpp_maybe_rounded, dense: true),
-            ),
-          const SizedBox(height: 14),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                  Text(d.renterName ?? 'Walk-in',
+                      style: const TextStyle(fontWeight: FontWeight.w500), overflow: TextOverflow.ellipsis),
+                  if (!d.isTestSession && d.renterId != null) ...[
+                    const SizedBox(height: 3),
+                    Text(utang > 0 ? 'Utang ${formatPeso(utang)}' : 'No utang',
+                        style: TextStyle(fontSize: 12.5, color: utang > 0 ? LX.amber : LX.faint, fontFeatures: LX.tabular)),
+                  ],
+                ]),
+              ),
+            ]),
+          for (final n in notices) ...[const SizedBox(height: 10), n],
+          const SizedBox(height: 16),
           _Actions(data: data, d: d),
         ],
       ),
     );
   }
+}
+
+/// Card-sized buttons that never wrap their label.
+class _Btn extends StatelessWidget {
+  const _Btn.primary(this.label, this.onTap) : primary = true;
+  const _Btn.secondary(this.label, this.onTap) : primary = false;
+  final String label;
+  final VoidCallback onTap;
+  final bool primary;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = FittedBox(fit: BoxFit.scaleDown, child: Text(label, maxLines: 1));
+    const pad = EdgeInsets.symmetric(horizontal: 10);
+    return primary
+        ? FilledButton(style: FilledButton.styleFrom(minimumSize: const Size(0, 44), padding: pad), onPressed: onTap, child: text)
+        : OutlinedButton(style: OutlinedButton.styleFrom(minimumSize: const Size(0, 44), padding: pad), onPressed: onTap, child: text);
+  }
+}
+
+class _IconBtn extends StatelessWidget {
+  const _IconBtn({required this.icon, required this.tooltip, required this.onTap});
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+        width: 44,
+        height: 44,
+        child: OutlinedButton(
+          style: OutlinedButton.styleFrom(padding: EdgeInsets.zero, minimumSize: const Size(44, 44)),
+          onPressed: onTap,
+          child: Tooltip(message: tooltip, child: Icon(icon, size: 19, color: LX.soft)),
+        ),
+      );
 }
 
 class _Actions extends StatelessWidget {
@@ -290,67 +364,65 @@ class _Actions extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    Widget primary(String l, VoidCallback f) => Expanded(
-          child: FilledButton(style: FilledButton.styleFrom(minimumSize: const Size(0, 44)), onPressed: f, child: Text(l)),
-        );
-    Widget secondary(String l, VoidCallback f) => Expanded(
-          child: OutlinedButton(style: OutlinedButton.styleFrom(minimumSize: const Size(0, 44)), onPressed: f, child: Text(l)),
-        );
     Widget more(List<(IconData, String, VoidCallback)> items) => PopupMenuButton<int>(
           tooltip: 'More',
-          color: LX.ink800,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: LX.line)),
+          position: PopupMenuPosition.under,
           onSelected: (i) => items[i].$3(),
           itemBuilder: (_) => [
             for (var i = 0; i < items.length; i++)
               PopupMenuItem(
                 value: i,
-                child: Row(children: [Icon(items[i].$1, size: 18, color: LX.muted), const SizedBox(width: 10), Text(items[i].$2)]),
+                height: 44,
+                child: Row(children: [
+                  Icon(items[i].$1, size: 18, color: LX.muted),
+                  const SizedBox(width: 12),
+                  Text(items[i].$2),
+                ]),
               ),
           ],
           child: Container(
             width: 44,
             height: 44,
             decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.03),
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: LX.lineStrong),
+              color: LX.fill,
+              borderRadius: BorderRadius.circular(LX.rControl),
+              border: Border.all(color: Colors.white.withValues(alpha: 0.09)),
             ),
-            child: const Icon(Icons.more_horiz_rounded, color: LX.muted),
+            child: const Icon(Icons.more_horiz_rounded, color: LX.soft, size: 20),
           ),
         );
-    const gap = SizedBox(width: 8);
+    Widget row(Widget a, Widget b, Widget c) => Row(children: [
+          Expanded(flex: 11, child: a),
+          const SizedBox(width: 8),
+          Expanded(flex: 9, child: b),
+          const SizedBox(width: 8),
+          c,
+        ]);
     switch (d.status) {
       case 'AVAILABLE':
-        return Row(children: [
-          primary('Start session', () => showStartSession(context, data, device: d)),
-          gap,
-          secondary('Test · 1 min', () => runAction(context, 'Test session started on ${d.label}', () => AdminActions.startTest(d))),
-          gap,
+        return row(
+          _Btn.primary('Start session', () => showStartSession(context, data, device: d)),
+          _Btn.secondary('Test 1 min', () => runAction(context, 'Test session started on ${d.label}', () => AdminActions.startTest(d))),
           more([
-            (Icons.volume_up_rounded, 'Test alarm (5 s)', () => runAction(context, 'Test alarm sent', () => AdminActions.testAlarm(d))),
-            (Icons.lock_rounded, 'Lock now', () => _lock(context, d)),
+            (Icons.volume_up_outlined, 'Test alarm (5 s)', () => runAction(context, 'Test alarm sent', () => AdminActions.testAlarm(d))),
+            (Icons.lock_outline_rounded, 'Lock now', () => _lock(context, d)),
           ]),
-        ]);
+        );
       case 'ACTIVE':
-        return Row(children: [
-          primary('Extend', () => showExtend(context, data, d)),
-          gap,
-          secondary('Pause', () => runAction(context, '${d.label} paused', () => AdminActions.pause(d))),
-          gap,
+        return row(
+          _Btn.primary('Extend', () => showExtend(context, data, d)),
+          _Btn.secondary('Pause', () => runAction(context, '${d.label} paused', () => AdminActions.pause(d))),
           more([
-            (Icons.lock_rounded, 'Lock now', () => _lock(context, d)),
-            (Icons.stop_circle_outlined, 'End session', () => _unlockOnly(context, d)),
+            (Icons.lock_outline_rounded, 'Lock now', () => _lock(context, d)),
+            (Icons.stop_circle_outlined, 'End session', () => endSession(context, d)),
           ]),
-        ]);
+        );
       case 'PAUSED':
-        return Row(children: [
-          primary('Resume', () => runAction(context, '${d.label} resumed', () => AdminActions.resume(d))),
-          gap,
-          secondary('Extend', () => showExtend(context, data, d)),
-          gap,
-          more([(Icons.stop_circle_outlined, 'End session', () => _unlockOnly(context, d))]),
-        ]);
+        return row(
+          _Btn.primary('Resume', () => runAction(context, '${d.label} resumed', () => AdminActions.resume(d))),
+          _Btn.secondary('Extend', () => showExtend(context, data, d)),
+          more([(Icons.stop_circle_outlined, 'End session', () => endSession(context, d))]),
+        );
     }
     return const SizedBox.shrink();
   }
